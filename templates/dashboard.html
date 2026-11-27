@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Train Ticket - My account</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="login-container">
+        <h1>Welcome, {{ full_name or email }}</h1>
+        <p class="subtitle">Account type: {{ role }}.</p>
+        <p>Email: {{ email }}</p>
+        {% if phone %}
+            <p>Phone: {{ phone }}</p>
+        {% endif %}
+        <p>Train search and booking will be added here next.</p>
+        <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">Log out</button>
+        </form>
+    </div>
+</body>
+</html>
