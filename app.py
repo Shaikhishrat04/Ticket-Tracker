@@ -2,6 +2,7 @@ import os
 import secrets
 import sqlite3
 from contextlib import closing
+from datetime import date
 
 import click
 from flask import Flask, flash, redirect, render_template, request, session, url_for
@@ -41,6 +42,7 @@ def init_db():
     os.makedirs(app.instance_path, exist_ok=True)
     with closing(sqlite3.connect(app.config["DATABASE"])) as db:
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -72,6 +74,145 @@ def init_db():
                     CHECK (role IN ('admin', 'staff', 'member'))
                 """
             )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS trains (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                origin TEXT NOT NULL,
+                destination TEXT NOT NULL,
+                departure_time TEXT NOT NULL,
+                arrival_time TEXT NOT NULL,
+                total_seats INTEGER NOT NULL CHECK (total_seats > 0),
+                fare_pence INTEGER NOT NULL DEFAULT 0 CHECK (fare_pence >= 0),
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                UNIQUE (name, origin, destination)
+            )
+            """
+        )
+        train_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(trains)").fetchall()
+        }
+        if "fare_pence" not in train_columns:
+            db.execute(
+                "ALTER TABLE trains ADD COLUMN fare_pence INTEGER NOT NULL DEFAULT 0"
+            )
+        if "active" not in train_columns:
+            db.execute(
+                "ALTER TABLE trains ADD COLUMN active INTEGER NOT NULL DEFAULT 1"
+            )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bookings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                train_id INTEGER NOT NULL REFERENCES trains(id),
+                journey_date TEXT NOT NULL,
+                seat_number INTEGER NOT NULL CHECK (seat_number > 0),
+                fare_pence INTEGER NOT NULL DEFAULT 0 CHECK (fare_pence >= 0),
+                status TEXT NOT NULL DEFAULT 'booked'
+                    CHECK (status IN ('booked', 'cancelled')),
+                booked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                cancelled_at TEXT
+            )
+            """
+        )
+        booking_columns = {
+            row["name"]
+            for row in db.execute("PRAGMA table_info(bookings)").fetchall()
+        }
+        if "fare_pence" not in booking_columns:
+            db.execute(
+                "ALTER TABLE bookings ADD COLUMN fare_pence INTEGER NOT NULL DEFAULT 0"
+            )
+        db.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS unique_active_train_seat
+            ON bookings (train_id, journey_date, seat_number)
+            WHERE status = 'booked'
+            """
+        )
+        db.executemany(
+            """
+            UPDATE trains SET active = 0
+            WHERE name IN (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    "Rajdhani Express",
+                    "Deccan Queen",
+                    "Shatabdi Express",
+                    "Coromandel Express",
+                    "Golden Temple Mail",
+                    "Vande Bharat Express",
+                ),
+            ],
+        )
+        db.executemany(
+            """
+            INSERT OR IGNORE INTO trains
+                (name, origin, destination, departure_time, arrival_time,
+                 total_seats, fare_pence, active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+            """,
+            [
+                (
+                    "LNER Azuma",
+                    "London King's Cross",
+                    "York",
+                    "08:00",
+                    "09:51",
+                    30,
+                    4950,
+                ),
+                (
+                    "LNER Azuma",
+                    "London King's Cross",
+                    "Newcastle",
+                    "09:00",
+                    "11:52",
+                    30,
+                    7800,
+                ),
+                (
+                    "Avanti West Coast Pendolino",
+                    "London Euston",
+                    "Birmingham New Street",
+                    "08:23",
+                    "09:45",
+                    30,
+                    3500,
+                ),
+                (
+                    "Avanti West Coast Pendolino",
+                    "London Euston",
+                    "Manchester Piccadilly",
+                    "09:00",
+                    "11:08",
+                    30,
+                    6900,
+                ),
+                (
+                    "GWR Intercity Express",
+                    "London Paddington",
+                    "Bath Spa",
+                    "08:30",
+                    "09:45",
+                    30,
+                    3200,
+                ),
+                (
+                    "ScotRail Express",
+                    "Edinburgh Waverley",
+                    "Glasgow Queen Street",
+                    "10:00",
+                    "11:25",
+                    30,
+                    1850,
+                ),
+            ],
+        )
+        db.execute("UPDATE trains SET total_seats = 30 WHERE active = 1")
         db.commit()
 
 
@@ -200,6 +341,280 @@ def dashboard():
         phone=session.get("user_phone"),
         role=session["user_role"],
     )
+
+
+def parse_journey_date(value):
+    try:
+        journey_date = date.fromisoformat(value)
+    except ValueError:
+        return None
+    if journey_date < date.today():
+        return None
+    return journey_date.isoformat()
+
+
+@app.route("/trains")
+def trains():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    session.pop("pending_booking", None)
+
+    today = date.today().isoformat()
+    origin = request.args.get("origin", "").strip()
+    destination = request.args.get("destination", "").strip()
+    journey_date = request.args.get("journey_date", today)
+    if parse_journey_date(journey_date) is None:
+        flash("Choose today or a future travel date.", "error")
+        journey_date = today
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        db.row_factory = sqlite3.Row
+        train_rows = db.execute(
+            """
+            SELECT * FROM trains
+            WHERE active = 1
+              AND (? = '' OR origin = ?)
+              AND (? = '' OR destination = ?)
+            ORDER BY departure_time, name
+            """,
+            (origin, origin, destination, destination),
+        ).fetchall()
+        locations = [
+            row["location"]
+            for row in db.execute(
+                """
+                SELECT origin AS location FROM trains WHERE active = 1
+                UNION
+                SELECT destination AS location FROM trains WHERE active = 1
+                ORDER BY location
+                """
+            ).fetchall()
+        ]
+        booked_rows = db.execute(
+            """
+            SELECT bookings.train_id, bookings.seat_number FROM bookings
+            JOIN trains ON trains.id = bookings.train_id
+            WHERE bookings.journey_date = ?
+              AND bookings.status = 'booked'
+              AND trains.active = 1
+            """,
+            (journey_date,),
+        ).fetchall()
+
+    booked_seats = {}
+    for row in booked_rows:
+        booked_seats.setdefault(row["train_id"], set()).add(row["seat_number"])
+    available_seats = {
+        train["id"]: [
+            seat_number
+            for seat_number in range(1, train["total_seats"] + 1)
+            if seat_number not in booked_seats.get(train["id"], set())
+        ]
+        for train in train_rows
+    }
+    return render_template(
+        "trains.html",
+        trains=train_rows,
+        booked_seats=booked_seats,
+        available_seats=available_seats,
+        origin=origin,
+        destination=destination,
+        journey_date=journey_date,
+        today=today,
+        locations=locations,
+    )
+
+
+@app.route("/bookings/confirm", methods=["POST"])
+def confirm_booking():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    journey_date = parse_journey_date(
+        request.form.get("journey_date", "").strip()
+    )
+    try:
+        train_id = int(request.form.get("train_id", ""))
+        seat_number = int(request.form.get("seat_number", ""))
+    except ValueError:
+        flash("Choose a valid train and available seat.", "error")
+        return redirect(url_for("trains"))
+
+    if journey_date is None:
+        flash("Choose today or a future travel date.", "error")
+        return redirect(url_for("trains"))
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        db.row_factory = sqlite3.Row
+        train = db.execute(
+            """
+            SELECT id, name, origin, destination, departure_time,
+                   arrival_time, total_seats, fare_pence
+            FROM trains WHERE id = ? AND active = 1
+            """,
+            (train_id,),
+        ).fetchone()
+        if not train or seat_number < 1 or seat_number > train["total_seats"]:
+            flash("Choose a valid train and available seat.", "error")
+            return redirect(url_for("trains", journey_date=journey_date))
+        existing_booking = db.execute(
+            """
+            SELECT 1 FROM bookings
+            WHERE train_id = ? AND journey_date = ? AND seat_number = ?
+              AND status = 'booked'
+            """,
+            (train_id, journey_date, seat_number),
+        ).fetchone()
+
+    if existing_booking:
+        flash(
+            "That seat has just been booked and is no longer available. "
+            "Please choose another seat.",
+            "error",
+        )
+        return redirect(
+            url_for(
+                "trains",
+                origin=train["origin"],
+                destination=train["destination"],
+                journey_date=journey_date,
+            )
+        )
+
+    session["pending_booking"] = {
+        "train_id": train_id,
+        "journey_date": journey_date,
+        "seat_number": seat_number,
+    }
+    return render_template(
+        "confirm_booking.html",
+        train=train,
+        journey_date=journey_date,
+        seat_number=seat_number,
+    )
+
+
+@app.route("/bookings", methods=["GET", "POST"])
+def bookings():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        pending_booking = session.pop("pending_booking", None)
+        journey_date = parse_journey_date(
+            request.form.get("journey_date", "").strip()
+        )
+        try:
+            train_id = int(request.form.get("train_id", ""))
+            seat_number = int(request.form.get("seat_number", ""))
+        except ValueError:
+            flash("Choose a valid train and seat.", "error")
+            return redirect(url_for("trains"))
+
+        if journey_date is None:
+            flash("Choose today or a future travel date.", "error")
+            return redirect(url_for("trains"))
+        if pending_booking != {
+            "train_id": train_id,
+            "journey_date": journey_date,
+            "seat_number": seat_number,
+        }:
+            flash("Please review your journey and confirm before booking.", "error")
+            return redirect(url_for("trains", journey_date=journey_date))
+
+        try:
+            with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("BEGIN IMMEDIATE")
+                db.row_factory = sqlite3.Row
+                train = db.execute(
+                    """
+                    SELECT total_seats, fare_pence, origin, destination FROM trains
+                    WHERE id = ? AND active = 1
+                    """,
+                    (train_id,),
+                ).fetchone()
+                if (
+                    not train
+                    or seat_number < 1
+                    or seat_number > train["total_seats"]
+                ):
+                    db.rollback()
+                    flash("Choose a valid train and available seat.", "error")
+                    return redirect(url_for("trains", journey_date=journey_date))
+                db.execute(
+                    """
+                    INSERT INTO bookings
+                        (user_id, train_id, journey_date, seat_number, fare_pence)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session["user_id"],
+                        train_id,
+                        journey_date,
+                        seat_number,
+                        train["fare_pence"],
+                    ),
+                )
+                db.commit()
+        except sqlite3.IntegrityError:
+            flash(
+                "That seat is not available because it has already been booked. "
+                "Please choose another seat.",
+                "error",
+            )
+            return redirect(
+                url_for(
+                    "trains",
+                    origin=train["origin"],
+                    destination=train["destination"],
+                    journey_date=journey_date,
+                )
+            )
+
+        flash("Your seat has been booked.", "success")
+        return redirect(url_for("bookings"))
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        db.row_factory = sqlite3.Row
+        booking_rows = db.execute(
+            """
+            SELECT bookings.id, bookings.journey_date, bookings.seat_number,
+                   bookings.fare_pence, bookings.status, bookings.booked_at,
+                   bookings.cancelled_at,
+                   trains.name AS train_name, trains.origin, trains.destination,
+                   trains.departure_time, trains.arrival_time
+            FROM bookings
+            JOIN trains ON trains.id = bookings.train_id
+            WHERE bookings.user_id = ?
+            ORDER BY bookings.journey_date DESC, bookings.id DESC
+            """,
+            (session["user_id"],),
+        ).fetchall()
+    return render_template("bookings.html", bookings=booking_rows)
+
+
+@app.route("/bookings/<int:booking_id>/cancel", methods=["POST"])
+def cancel_booking(booking_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        cursor = db.execute(
+            """
+            UPDATE bookings
+            SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ? AND status = 'booked'
+            """,
+            (booking_id, session["user_id"]),
+        )
+        db.commit()
+
+    if cursor.rowcount:
+        flash("Your booking has been cancelled.", "success")
+    else:
+        flash("That active booking could not be found.", "error")
+    return redirect(url_for("bookings"))
 
 
 @app.route("/logout", methods=["POST"])

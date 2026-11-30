@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Train Ticket - My bookings</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <nav class="page-nav">
+            <a href="{{ url_for('dashboard') }}">My account</a>
+            <a href="{{ url_for('trains') }}">Search trains</a>
+        </nav>
+        <p class="eyebrow">YOUR TRIPS</p>
+        <h1>My bookings</h1>
+        <p class="subtitle">View your seats or cancel an active booking.</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="message {{ category }}" role="alert">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
+
+        {% if bookings %}
+            <section class="train-list" aria-label="Your bookings">
+                {% for booking in bookings %}
+                    <article class="train-card">
+                        <div class="train-heading">
+                            <h2>{{ booking.train_name }}</h2>
+                            <span class="status {{ booking.status }}">{{ booking.status }}</span>
+                        </div>
+                        <p class="route">
+                            {{ booking.origin }} <span aria-hidden="true">&rarr;</span>
+                            {{ booking.destination }}
+                        </p>
+                        <p><strong>Travel date:</strong> {{ booking.journey_date }}</p>
+                        <p><strong>Seat:</strong> {{ booking.seat_number }}</p>
+                        <p><strong>Fare:</strong>
+                            £{{ "%.2f"|format(booking.fare_pence / 100) }}</p>
+                        <p class="timing">
+                            Depart <strong>{{ booking.departure_time }}</strong>
+                            <span class="separator">|</span>
+                            Arrive <strong>{{ booking.arrival_time }}</strong>
+                        </p>
+                        {% if booking.status == 'booked' %}
+                            <form method="post"
+                                  action="{{ url_for('cancel_booking', booking_id=booking.id) }}">
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <button class="button-danger" type="submit">
+                                    Cancel booking
+                                </button>
+                            </form>
+                        {% else %}
+                            <p class="seat-note">Cancelled {{ booking.cancelled_at }}.</p>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </section>
+        {% else %}
+            <p class="empty-state">You do not have any bookings yet.</p>
+            <a class="button-link" href="{{ url_for('trains') }}">Find a train</a>
+        {% endif %}
+    </main>
+</body>
+</html>

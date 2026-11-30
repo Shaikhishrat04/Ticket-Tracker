@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Train Ticket - Confirm booking</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="page-container confirmation-page">
+        <nav class="page-nav">
+            <a href="{{ url_for('dashboard') }}">My account</a>
+            <a href="{{ url_for('bookings') }}">My bookings</a>
+        </nav>
+        <p class="eyebrow">ONE LAST LOOK</p>
+        <h1>Confirm your journey</h1>
+        <p class="subtitle">Check your seat and fare before booking.</p>
+
+        <section class="confirmation-card" aria-label="Booking details">
+            <p class="confirmation-service">{{ train.name }}</p>
+            <p class="route">
+                {{ train.origin }} <span aria-hidden="true">&rarr;</span>
+                {{ train.destination }}
+            </p>
+            <div class="journey-details">
+                <p><span>Travel date</span><strong>{{ journey_date }}</strong></p>
+                <p><span>Departure</span><strong>{{ train.departure_time }}</strong></p>
+                <p><span>Arrival</span><strong>{{ train.arrival_time }}</strong></p>
+                <p><span>Your seat</span><strong>{{ seat_number }}</strong></p>
+            </div>
+            <div class="fare-total">
+                <span>Seat fare</span>
+                <strong>£{{ "%.2f"|format(train.fare_pence / 100) }}</strong>
+            </div>
+            <p class="demo-note">Sample fare only. No payment is taken in this demo.</p>
+        </section>
+
+        <form class="confirmation-actions" method="post"
+              action="{{ url_for('bookings') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="train_id" value="{{ train.id }}">
+            <input type="hidden" name="journey_date" value="{{ journey_date }}">
+            <input type="hidden" name="seat_number" value="{{ seat_number }}">
+            <button type="submit">Yes, confirm and book</button>
+            <a class="button-link button-secondary"
+               href="{{ url_for('trains', origin=train.origin,
+                                destination=train.destination,
+                                journey_date=journey_date) }}">
+                No, choose another seat
+            </a>
+        </form>
+    </main>
+</body>
+</html>

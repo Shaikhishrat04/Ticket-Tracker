@@ -8,18 +8,23 @@
           href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <div class="login-container">
-        <h1>Welcome, {{ full_name or email }}</h1>
-        <p class="subtitle">Account type: {{ role }}.</p>
+    <main class="login-container">
+        <p class="welcome-kicker">YOUR NEXT JOURNEY BEGINS HERE</p>
+        <h1>Welcome aboard, {{ full_name or email }}!</h1>
+        <p class="subtitle">Where will the rails take you today?</p>
+        <p class="account-type">Your account: {{ role }}</p>
         <p>Email: {{ email }}</p>
         {% if phone %}
             <p>Phone: {{ phone }}</p>
         {% endif %}
-        <p>Train search and booking will be added here next.</p>
+        <p class="dashboard-links">
+            <a class="button-link" href="{{ url_for('trains') }}">Search trains</a>
+            <a class="button-link" href="{{ url_for('bookings') }}">My bookings</a>
+        </p>
         <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit">Log out</button>
         </form>
-    </div>
+    </main>
 </body>
 </html>
