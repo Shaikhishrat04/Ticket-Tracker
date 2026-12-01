@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Edit service · Northstar Rail{% endblock %}
+
+{% block content %}
+    <section class="page-container form-page">
+        <div class="page-intro">
+            <p class="eyebrow">Operations desk</p>
+            <h1>Edit train service</h1>
+            <p class="subtitle">Update the timetable, route or fare for {{ train.name }}.</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="message {{ category }}" role="alert">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
+
+        <section class="form-card">
+            <form class="admin-form" method="post"
+                  action="{{ url_for('edit_train', train_id=train.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="admin-fields">
+                    <div>
+                        <label for="name">Service name</label>
+                        <input id="name" name="name" maxlength="120"
+                               value="{{ form.get('name', train.name) }}" required>
+                    </div>
+                    <div>
+                        <label for="origin">From station</label>
+                        <input id="origin" name="origin" maxlength="120"
+                               value="{{ form.get('origin', train.origin) }}" required>
+                    </div>
+                    <div>
+                        <label for="destination">To station</label>
+                        <input id="destination" name="destination" maxlength="120"
+                               value="{{ form.get('destination', train.destination) }}"
+                               required>
+                    </div>
+                    <div>
+                        <label for="departure-time">Departure</label>
+                        <input id="departure-time" name="departure_time" type="time"
+                               value="{{ form.get('departure_time', train.departure_time) }}"
+                               required>
+                    </div>
+                    <div>
+                        <label for="arrival-time">Arrival</label>
+                        <input id="arrival-time" name="arrival_time" type="time"
+                               value="{{ form.get('arrival_time', train.arrival_time) }}"
+                               required>
+                    </div>
+                    <div>
+                        <label for="total-seats">Seats (up to 30)</label>
+                        <input id="total-seats" name="total_seats" type="number"
+                               min="1" max="30"
+                               value="{{ form.get('total_seats', train.total_seats) }}"
+                               required>
+                    </div>
+                    <div>
+                        <label for="fare">Fare (£)</label>
+                        <input id="fare" name="fare" type="number" min="0"
+                               max="10000" step="0.01"
+                               value="{{ form.get('fare', '%.2f'|format(train.fare_pence / 100)) }}"
+                               required>
+                    </div>
+                </div>
+                <label class="checkbox-label" for="active">
+                    <input id="active" name="active" type="checkbox" value="1"
+                           {% if form.get('active', '1' if train.active else '') == '1' %}
+                               checked
+                           {% endif %}>
+                    Available for new bookings
+                </label>
+                <button type="submit">{{ icon("spark") }} Save service changes</button>
+            </form>
+        </section>
+    </section>
+{% endblock %}

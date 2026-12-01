@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Travel updates · Northstar Rail{% endblock %}
+
+{% block content %}
+    <section class="page-container">
+        <div class="page-intro">
+            <p class="eyebrow">Your inbox</p>
+            <h1>Travel updates</h1>
+            <p class="subtitle">Booking and payment messages, collected in one place.</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="message {{ category }}" role="alert">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
+
+        {% if notifications %}
+            <section aria-label="Notifications">
+                {% for notification in notifications %}
+                    <article class="notification-card{% if not notification.read_at %} notification-new{% endif %}">
+                        <span class="notification-icon">{{ icon("bell") }}</span>
+                        <div class="notification-copy">
+                            <p>{{ notification.message }}</p>
+                            <small>{{ notification.created_at }}</small>
+                        </div>
+                        {% if not notification.read_at %}
+                            <form method="post"
+                                  action="{{ url_for('mark_notification_read',
+                                                     notification_id=notification.id) }}">
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <button class="button-secondary" type="submit">
+                                    Mark as read
+                                </button>
+                            </form>
+                        {% else %}
+                            <span class="notification-read">Read</span>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </section>
+        {% else %}
+            <div class="empty-state">
+                <span class="card-icon">{{ icon("bell") }}</span>
+                <h2>You're all caught up</h2>
+                <p>Booking and payment updates will appear here.</p>
+                <a class="button-link" href="{{ url_for('trains') }}">Explore trains {{ icon("arrow") }}</a>
+            </div>
+        {% endif %}
+    </section>
+{% endblock %}

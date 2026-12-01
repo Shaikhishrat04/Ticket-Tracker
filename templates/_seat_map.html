@@ -1,0 +1,45 @@
+{% macro seat_tile(number, total_seats, booked, seat_id, selected=false) -%}
+    {% if number <= total_seats %}
+        {% if number in booked %}
+            <button class="seat-button seat-booked" type="button" disabled
+                    aria-label="Seat {{ number }} is already booked"
+                    title="Already booked">{{ number }}</button>
+        {% else %}
+            <input class="seat-input" id="{{ seat_id }}" name="seat_number" type="radio" value="{{ number }}"
+                   {% if selected %}checked{% endif %} required>
+            <label class="seat-button seat-available" for="{{ seat_id }}">
+                <span>{{ number }}</span>
+            </label>
+        {% endif %}
+    {% else %}
+        <span class="seat-empty" aria-hidden="true"></span>
+    {% endif %}
+{%- endmacro %}
+
+{% macro coach_map(total_seats, booked, prefix, selected_seat=none) -%}
+    <div class="coach-shell">
+        <div class="coach-topline">
+            <span>COACH A</span>
+            <span class="coach-direction">Front of train <span aria-hidden="true">↑</span></span>
+        </div>
+        <div class="coach-body">
+            {% for row_start in range(1, total_seats + 1, 4) %}
+                <div class="seat-row">
+                    {{ seat_tile(row_start, total_seats, booked, prefix ~ "-" ~ row_start,
+                                 selected_seat == row_start) }}
+                    {{ seat_tile(row_start + 1, total_seats, booked,
+                                 prefix ~ "-" ~ (row_start + 1),
+                                 selected_seat == row_start + 1) }}
+                    <span class="seat-aisle" aria-hidden="true"></span>
+                    {{ seat_tile(row_start + 2, total_seats, booked,
+                                 prefix ~ "-" ~ (row_start + 2),
+                                 selected_seat == row_start + 2) }}
+                    {{ seat_tile(row_start + 3, total_seats, booked,
+                                 prefix ~ "-" ~ (row_start + 3),
+                                 selected_seat == row_start + 3) }}
+                </div>
+            {% endfor %}
+        </div>
+        <div class="coach-bottomline"><span>Window</span><span>Window</span></div>
+    </div>
+{%- endmacro %}

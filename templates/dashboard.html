@@ -1,30 +1,76 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Train Ticket - My account</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
-    <main class="login-container">
-        <p class="welcome-kicker">YOUR NEXT JOURNEY BEGINS HERE</p>
-        <h1>Welcome aboard, {{ full_name or email }}!</h1>
-        <p class="subtitle">Where will the rails take you today?</p>
-        <p class="account-type">Your account: {{ role }}</p>
-        <p>Email: {{ email }}</p>
-        {% if phone %}
-            <p>Phone: {{ phone }}</p>
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Your account · Northstar Rail{% endblock %}
+
+{% block content %}
+    <section class="welcome-hero">
+        <div class="welcome-copy">
+            <p class="eyebrow">Your next journey begins here</p>
+            <h1>Welcome aboard, {{ full_name or email }}.</h1>
+            <p class="subtitle">Where will the rails take you today? Find a route, choose your seat and enjoy the ride.</p>
+            <div class="welcome-actions">
+                <a class="button-link" href="{{ url_for('trains') }}">
+                    {{ icon("search") }} Find a train {{ icon("arrow") }}
+                </a>
+                <a class="button-link secondary" href="{{ url_for('bookings') }}">
+                    {{ icon("ticket") }}
+                    {% if can_manage_bookings %}Manage bookings{% else %}View my trips{% endif %}
+                </a>
+            </div>
+        </div>
+        <div class="welcome-art" aria-hidden="true">
+            <img src="{{ url_for('static', filename='img/rail-journey.svg') }}" alt="">
+        </div>
+    </section>
+
+    <section class="profile-strip" aria-label="Account details">
+        <div class="profile-avatar">{{ (full_name or email)[:1]|upper }}</div>
+        <div class="profile-details">
+            <strong>{{ full_name or email }}</strong>
+            <span>{{ email }}{% if phone %} · {{ phone }}{% endif %}</span>
+        </div>
+        <span class="account-type">{{ role }}</span>
+    </section>
+
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Your travel hub</p>
+            <h2>Everything in one place</h2>
+        </div>
+    </div>
+    <section class="dashboard-grid" aria-label="Travel account links">
+        <a class="dashboard-card" href="{{ url_for('trains') }}">
+            <span class="card-icon">{{ icon("search") }}</span>
+            <h3>Find a train</h3>
+            <p>Explore routes, times and available seats.</p>
+            <span class="card-arrow">{{ icon("arrow") }}</span>
+        </a>
+        <a class="dashboard-card" href="{{ url_for('bookings') }}">
+            <span class="card-icon">{{ icon("ticket") }}</span>
+            <h3>{% if can_manage_bookings %}Manage bookings{% else %}My journeys{% endif %}</h3>
+            <p>Review, update or cancel a booking.</p>
+            <span class="card-arrow">{{ icon("arrow") }}</span>
+        </a>
+        <a class="dashboard-card" href="{{ url_for('notifications') }}">
+            <span class="card-icon">{{ icon("bell") }}</span>
+            <h3>Travel updates</h3>
+            <p>
+                {% if unread_notifications %}
+                    You have {{ unread_notifications }} new update{% if unread_notifications != 1 %}s{% endif %}.
+                {% else %}
+                    Booking and payment updates, all together.
+                {% endif %}
+            </p>
+            <span class="card-arrow">{{ icon("arrow") }}</span>
+        </a>
+        {% if role == 'admin' %}
+            <a class="dashboard-card" href="{{ url_for('manage_trains') }}">
+                <span class="card-icon">{{ icon("settings") }}</span>
+                <h3>Train services</h3>
+                <p>Maintain the routes and services shown to passengers.</p>
+                <span class="card-arrow">{{ icon("arrow") }}</span>
+            </a>
         {% endif %}
-        <p class="dashboard-links">
-            <a class="button-link" href="{{ url_for('trains') }}">Search trains</a>
-            <a class="button-link" href="{{ url_for('bookings') }}">My bookings</a>
-        </p>
-        <form method="post" action="{{ url_for('logout') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit">Log out</button>
-        </form>
-    </main>
-</body>
-</html>
+    </section>
+{% endblock %}

@@ -1,23 +1,50 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Train Ticket - Search trains</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
-    <main class="page-container">
-        <nav class="page-nav">
-            <a href="{{ url_for('dashboard') }}">My account</a>
-            <a href="{{ url_for('bookings') }}">My bookings</a>
-        </nav>
-        <h1>Find your next journey</h1>
-        <p class="subtitle">Pick a route, choose an available seat, then review the fare.</p>
-        <p class="demo-note">
-            Sample services and fares for demonstration; not live railway availability.
-        </p>
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_seat_map.html" import coach_map %}
+
+{% block title %}Find trains · Northstar Rail{% endblock %}
+
+{% block content %}
+    <div class="page-container">
+        <section class="search-hero">
+            <p class="eyebrow">Take the scenic route</p>
+            <h1>Where would you like to go?</h1>
+            <p class="subtitle">Compare services, choose your seat and make the journey yours.</p>
+
+            <form class="search-form" method="get" action="{{ url_for('trains') }}">
+                <div>
+                    <label for="origin">From</label>
+                    <select id="origin" name="origin">
+                        <option value="">All locations</option>
+                        {% for location in locations %}
+                            <option value="{{ location }}"
+                                    {% if origin == location %}selected{% endif %}>
+                                {{ location }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="destination">To</label>
+                    <select id="destination" name="destination">
+                        <option value="">All locations</option>
+                        {% for location in locations %}
+                            <option value="{{ location }}"
+                                    {% if destination == location %}selected{% endif %}>
+                                {{ location }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="journey-date">Travel date</label>
+                    <input id="journey-date" name="journey_date" type="date"
+                           value="{{ journey_date }}" min="{{ today }}" required>
+                </div>
+                <button type="submit">{{ icon("search") }} Search trains</button>
+            </form>
+            <p class="demo-note">Sample services and fares for demonstration; not live railway availability.</p>
+        </section>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
@@ -25,113 +52,93 @@
             {% endfor %}
         {% endwith %}
 
-        <form class="search-form" method="get" action="{{ url_for('trains') }}">
-            <div>
-                <label for="origin">From</label>
-                <select id="origin" name="origin">
-                    <option value="">All locations</option>
-                    {% for location in locations %}
-                        <option value="{{ location }}"
-                                {% if origin == location %}selected{% endif %}>
-                            {{ location }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="destination">To</label>
-                <select id="destination" name="destination">
-                    <option value="">All locations</option>
-                    {% for location in locations %}
-                        <option value="{{ location }}"
-                                {% if destination == location %}selected{% endif %}>
-                            {{ location }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="journey-date">Travel date</label>
-                <input id="journey-date" name="journey_date" type="date"
-                       value="{{ journey_date }}" min="{{ today }}" required>
-            </div>
-            <button type="submit">Search trains</button>
-        </form>
-
         {% if trains %}
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Your options</p>
+                    <h2>Choose a service</h2>
+                </div>
+                <span class="result-count">{{ trains|length }} service{% if trains|length != 1 %}s{% endif %}</span>
+            </div>
             <section class="train-list" aria-label="Available trains">
                 {% for train in trains %}
                     {% set seats = available_seats.get(train.id, []) %}
                     {% set booked = booked_seats.get(train.id, []) %}
                     <article class="train-card">
-                        <div class="train-heading">
-                            <h2>{{ train.name }}</h2>
-                            <span class="availability">
-                                {{ seats|length }} seat{% if seats|length != 1 %}s{% endif %} available
-                            </span>
+                        <div class="train-summary">
+                            <div class="train-heading">
+                                <h2>{{ train.name }}</h2>
+                                <span class="availability{% if not seats %} sold-out{% endif %}">
+                                    {{ seats|length }} available
+                                </span>
+                            </div>
+                            <div class="route-stations">
+                                <div class="route-station">
+                                    <strong>{{ train.origin }}</strong>
+                                    <small>{{ train.departure_time }} · Departure</small>
+                                </div>
+                                <span class="route-line" aria-hidden="true"></span>
+                                <div class="route-station">
+                                    <strong>{{ train.destination }}</strong>
+                                    <small>{{ train.arrival_time }} · Arrival</small>
+                                </div>
+                            </div>
+                            <div class="train-metadata">
+                                <span>{{ icon("calendar") }} {{ journey_date }}</span>
+                                <span>{{ icon("clock") }} Direct service</span>
+                            </div>
+                            <p class="fare">From <strong>£{{ "%.2f"|format(train.fare_pence / 100) }}</strong>
+                                <span>per seat</span>
+                            </p>
                         </div>
-                        <p class="route">
-                            {{ train.origin }} <span aria-hidden="true">&rarr;</span>
-                            {{ train.destination }}
-                        </p>
-                        <p class="timing">
-                            Depart <strong>{{ train.departure_time }}</strong>
-                            <span class="separator">|</span>
-                            Arrive <strong>{{ train.arrival_time }}</strong>
-                        </p>
-                        <p class="fare">From <strong>£{{ "%.2f"|format(train.fare_pence / 100) }}</strong>
-                            <span>per seat</span>
-                        </p>
-                        <form method="post" action="{{ url_for('confirm_booking') }}">
-                            <input type="hidden" name="csrf_token"
-                                   value="{{ csrf_token() }}">
-                            <input type="hidden" name="train_id" value="{{ train.id }}">
-                            <input type="hidden" name="journey_date"
-                                   value="{{ journey_date }}">
-                            <fieldset class="seat-picker">
-                                <legend>Choose an available seat</legend>
-                                <div class="seat-grid">
-                                    {% for seat_number in range(1, train.total_seats + 1) %}
-                                        {% if seat_number in booked %}
-                                            <span class="seat-booked"
-                                                  aria-label="Seat {{ seat_number }} is already booked"
-                                                  title="Already booked">
-                                                {{ seat_number }}
-                                            </span>
-                                        {% else %}
-                                            <input id="seat-{{ train.id }}-{{ seat_number }}"
-                                                   name="seat_number" type="radio"
-                                                   value="{{ seat_number }}" required>
-                                            <label for="seat-{{ train.id }}-{{ seat_number }}">
-                                                {{ seat_number }}
-                                            </label>
-                                        {% endif %}
-                                    {% endfor %}
+
+                        <div class="seat-selection-panel">
+                            <div class="seat-panel-head">
+                                <h3>Choose your seat</h3>
+                                <span>Coach A · {{ train.total_seats }} seats</span>
+                            </div>
+                            <form method="post" action="{{ url_for('confirm_booking') }}"
+                                  data-seat-form>
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <input type="hidden" name="train_id" value="{{ train.id }}">
+                                <input type="hidden" name="journey_date"
+                                       value="{{ journey_date }}">
+                                <fieldset class="seat-picker">
+                                    <legend>Tap a green seat to select it</legend>
+                                    {{ coach_map(train.total_seats, booked, "seat-" ~ train.id) }}
+                                    <div class="seat-legend" aria-label="Seat status">
+                                        <span><i class="seat-key available"></i> Available</span>
+                                        <span><i class="seat-key booked"></i> Already booked</span>
+                                        <span><i class="seat-key selected"></i> Selected</span>
+                                    </div>
+                                </fieldset>
+                                <div class="seat-feedback" data-seat-summary aria-live="polite">
+                                    Choose an available seat
                                 </div>
-                                <div class="seat-legend" aria-label="Seat status">
-                                    <span><i class="seat-key available"></i> Available</span>
-                                    <span><i class="seat-key booked"></i> Already booked</span>
-                                </div>
-                            </fieldset>
-                            {% if seats %}
-                                <p class="seat-note">
-                                    Choose a green seat. Booked seats are unavailable.
-                                </p>
-                                <button class="continue-button" type="submit">
-                                    Review booking
-                                </button>
-                            {% else %}
-                                <p class="sold-out" role="status">
-                                    All seats are booked for this date.
-                                </p>
-                            {% endif %}
-                        </form>
+                                {% if seats %}
+                                    <p class="seat-price-line">
+                                        Seat fare <strong>£{{ "%.2f"|format(train.fare_pence / 100) }}</strong>
+                                    </p>
+                                    <button class="continue-button" type="submit">
+                                        Review journey {{ icon("arrow") }}
+                                    </button>
+                                {% else %}
+                                    <p class="sold-out" role="status">
+                                        All seats are booked for this date.
+                                    </p>
+                                {% endif %}
+                            </form>
+                        </div>
                     </article>
                 {% endfor %}
             </section>
         {% else %}
-            <p class="empty-state">No trains match this route. Try another location.</p>
+            <div class="empty-state">
+                <span class="card-icon">{{ icon("search") }}</span>
+                <h2>No trains on this route yet</h2>
+                <p>Try a different station combination to see available services.</p>
+            </div>
         {% endif %}
-    </main>
-</body>
-</html>
+    </div>
+{% endblock %}

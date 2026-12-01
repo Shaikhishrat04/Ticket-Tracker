@@ -1,40 +1,58 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Train Ticket - Login</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
-    <div class="login-container">
-        <h1>Train Ticket</h1>
-        <p class="subtitle">Welcome back! Please log in.</p>
+{% block title %}Sign in · Northstar Rail{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block main_class %}auth-content{% endblock %}
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="message {{ category }}" role="alert">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
+{% block content %}
+    <section class="auth-layout">
+        <div class="auth-visual">
+            <img src="{{ url_for('static', filename='img/rail-journey.svg') }}"
+                 alt="" aria-hidden="true">
+            <div class="auth-art-copy">
+                <span class="art-kicker">A little more journey</span>
+                <h2>Make the miles part of the memory.</h2>
+                <p>Find your next connection and travel at your own pace.</p>
+                <div class="art-route">
+                    {{ icon("pin") }}
+                    <span>London Paddington</span>
+                    {{ icon("arrow") }}
+                    <span>Bath Spa</span>
+                </div>
+            </div>
+        </div>
+        <div class="auth-card">
+            <p class="eyebrow">Welcome back</p>
+            <h1>Good to see you again.</h1>
+            <p class="subtitle">Sign in to pick up where your next journey begins.</p>
 
-        <form method="post" action="{{ url_for('login') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label for="email">Email address</label>
-            <input id="email" name="email" type="email"
-                   placeholder="Enter your email" autocomplete="email"
-                   required>
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <p class="message {{ category }}" role="alert">{{ message }}</p>
+                {% endfor %}
+            {% endwith %}
 
-            <label for="password">Password</label>
-            <input id="password" name="password" type="password"
-                   placeholder="Enter your password"
-                   autocomplete="current-password" required>
-            <button type="submit">Login</button>
-        </form>
-        <p class="register">Don't have an account?
-            <a href="{{ url_for('register') }}">Register here</a>.
-        </p>
-    </div>
-</body>
-</html>
+            <form method="post" action="{{ url_for('login') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label for="email">Email address</label>
+                    <input id="email" name="email" type="email"
+                           placeholder="you@example.com" autocomplete="email"
+                           required>
+                </div>
+                <div>
+                    <label for="password">Password</label>
+                    <input id="password" name="password" type="password"
+                           placeholder="Enter your password"
+                           autocomplete="current-password" required>
+                </div>
+                <button type="submit">Sign in</button>
+            </form>
+            <p class="auth-switch">New to Northstar?
+                <a href="{{ url_for('register') }}">Create your account</a>
+            </p>
+            <div class="auth-assurance">{{ icon("shield") }} Your account is protected with secure sign-in.</div>
+        </div>
+    </section>
+{% endblock %}

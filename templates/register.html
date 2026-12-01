@@ -1,55 +1,74 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Train Ticket - Register</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
-    <div class="login-container">
-        <h1>Create account</h1>
-        <p class="subtitle">Register to get started.</p>
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="message {{ category }}" role="alert">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
+{% block title %}Create account · Northstar Rail{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block main_class %}auth-content{% endblock %}
 
-        <form method="post" action="{{ url_for('register') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label for="full-name">Full name</label>
-            <input id="full-name" name="full_name" type="text"
-                   placeholder="Enter your full name" autocomplete="name"
-                   maxlength="120" required>
+{% block content %}
+    <section class="auth-layout">
+        <div class="auth-visual">
+            <img src="{{ url_for('static', filename='img/rail-journey.svg') }}"
+                 alt="" aria-hidden="true">
+            <div class="auth-art-copy">
+                <span class="art-kicker">Your next chapter</span>
+                <h2>More places. Less planning.</h2>
+                <p>Keep your journeys, seats and travel updates together in one place.</p>
+                <div class="art-route">
+                    {{ icon("spark") }}
+                    <span>Thoughtful travel starts here</span>
+                </div>
+            </div>
+        </div>
+        <div class="auth-card">
+            <p class="eyebrow">Join Northstar</p>
+            <h1>Create your account.</h1>
+            <p class="subtitle">A simpler way to plan the journeys ahead.</p>
 
-            <label for="email">Email address</label>
-            <input id="email" name="email" type="email"
-                   placeholder="Enter your email" autocomplete="email"
-                   maxlength="254" required>
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <p class="message {{ category }}" role="alert">{{ message }}</p>
+                {% endfor %}
+            {% endwith %}
 
-            <label for="phone">Phone number (optional)</label>
-            <input id="phone" name="phone" type="tel"
-                   placeholder="Enter your phone number" autocomplete="tel"
-                   maxlength="30">
-
-            <label for="password">Password</label>
-            <input id="password" name="password" type="password"
-                   placeholder="At least 8 characters"
-                   autocomplete="new-password" minlength="8" required>
-
-            <label for="confirm-password">Confirm password</label>
-            <input id="confirm-password" name="confirm_password"
-                   type="password" placeholder="Enter your password again"
-                   autocomplete="new-password" minlength="8" required>
-            <button type="submit">Create account</button>
-        </form>
-
-        <p class="register">Already registered?
-            <a href="{{ url_for('login') }}">Log in</a>.
-        </p>
-    </div>
-</body>
-</html>
+            <form method="post" action="{{ url_for('register') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label for="full-name">Full name</label>
+                    <input id="full-name" name="full_name" type="text"
+                           placeholder="Your full name" autocomplete="name"
+                           maxlength="120" required>
+                </div>
+                <div>
+                    <label for="email">Email address</label>
+                    <input id="email" name="email" type="email"
+                           placeholder="you@example.com" autocomplete="email"
+                           maxlength="254" required>
+                </div>
+                <div>
+                    <label for="phone">Phone number <span class="optional">(optional)</span></label>
+                    <input id="phone" name="phone" type="tel"
+                           placeholder="Your phone number" autocomplete="tel"
+                           maxlength="30">
+                </div>
+                <div>
+                    <label for="password">Password</label>
+                    <input id="password" name="password" type="password"
+                           placeholder="At least 8 characters"
+                           autocomplete="new-password" minlength="8" required>
+                </div>
+                <div>
+                    <label for="confirm-password">Confirm password</label>
+                    <input id="confirm-password" name="confirm_password"
+                           type="password" placeholder="Enter it once more"
+                           autocomplete="new-password" minlength="8" required>
+                </div>
+                <button type="submit">Create account</button>
+            </form>
+            <p class="auth-switch">Already have an account?
+                <a href="{{ url_for('login') }}">Sign in</a>
+            </p>
+            <div class="auth-assurance">{{ icon("shield") }} Your details stay private and protected.</div>
+        </div>
+    </section>
+{% endblock %}

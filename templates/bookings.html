@@ -1,21 +1,21 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Train Ticket - My bookings</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
-    <main class="page-container">
-        <nav class="page-nav">
-            <a href="{{ url_for('dashboard') }}">My account</a>
-            <a href="{{ url_for('trains') }}">Search trains</a>
-        </nav>
-        <p class="eyebrow">YOUR TRIPS</p>
-        <h1>My bookings</h1>
-        <p class="subtitle">View your seats or cancel an active booking.</p>
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{% if can_manage_bookings %}Booking management{% else %}My journeys{% endif %} · Northstar Rail{% endblock %}
+
+{% block content %}
+    <section class="page-container">
+        <div class="page-intro">
+            <p class="eyebrow">{% if can_manage_bookings %}Operations desk{% else %}Your travel{% endif %}</p>
+            <h1>{% if can_manage_bookings %}Booking management{% else %}My journeys{% endif %}</h1>
+            <p class="subtitle">
+                {% if can_manage_bookings %}
+                    Review booking details and support passengers with their trips.
+                {% else %}
+                    All your trip details, seats and payment updates in one place.
+                {% endif %}
+            </p>
+        </div>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
@@ -24,45 +24,95 @@
         {% endwith %}
 
         {% if bookings %}
-            <section class="train-list" aria-label="Your bookings">
+            <section aria-label="Bookings">
                 {% for booking in bookings %}
-                    <article class="train-card">
-                        <div class="train-heading">
+                    <article class="booking-card">
+                        <div class="booking-heading">
                             <h2>{{ booking.train_name }}</h2>
-                            <span class="status {{ booking.status }}">{{ booking.status }}</span>
+                            <div>
+                                <span class="status {{ booking.status }}">{{ booking.status }}</span>
+                                <span class="status {{ booking.payment_status }}">
+                                    {{ booking.payment_status|replace('_', ' ') }}
+                                </span>
+                            </div>
                         </div>
-                        <p class="route">
-                            {{ booking.origin }} <span aria-hidden="true">&rarr;</span>
+                        <p class="booking-route">
+                            {{ booking.origin }} <span class="route-arrow" aria-hidden="true">→</span>
                             {{ booking.destination }}
                         </p>
-                        <p><strong>Travel date:</strong> {{ booking.journey_date }}</p>
-                        <p><strong>Seat:</strong> {{ booking.seat_number }}</p>
-                        <p><strong>Fare:</strong>
-                            £{{ "%.2f"|format(booking.fare_pence / 100) }}</p>
-                        <p class="timing">
-                            Depart <strong>{{ booking.departure_time }}</strong>
-                            <span class="separator">|</span>
-                            Arrive <strong>{{ booking.arrival_time }}</strong>
-                        </p>
+                        <div class="booking-meta">
+                            <span>{{ icon("calendar") }} <strong>{{ booking.journey_date }}</strong></span>
+                            <span>{{ icon("clock") }} {{ booking.departure_time }} – {{ booking.arrival_time }}</span>
+                            <span>{{ icon("ticket") }} Seat <strong>{{ booking.seat_number }}</strong></span>
+                            <span>£{{ "%.2f"|format(booking.fare_pence / 100) }}</span>
+                        </div>
+                        {% if can_manage_bookings %}
+                            <p class="passenger-detail">
+                                Passenger <strong>{{ booking.customer_name }}</strong>
+                                <span>{{ booking.customer_email }}</span>
+                            </p>
+                        {% endif %}
+
                         {% if booking.status == 'booked' %}
-                            <form method="post"
-                                  action="{{ url_for('cancel_booking', booking_id=booking.id) }}">
-                                <input type="hidden" name="csrf_token"
-                                       value="{{ csrf_token() }}">
-                                <button class="button-danger" type="submit">
-                                    Cancel booking
-                                </button>
-                            </form>
+                            <div class="booking-actions">
+                                {% if booking.payment_status == 'pending' %}
+                                    <a class="button-link"
+                                       href="{{ url_for('paypal_checkout',
+                                                        booking_id=booking.id) }}">
+                                        Complete PayPal payment
+                                    </a>
+                                {% elif booking.payment_status == 'processing' %}
+                                    <form method="post"
+                                          action="{{ url_for('retry_paypal_capture',
+                                                             booking_id=booking.id) }}">
+                                        <input type="hidden" name="csrf_token"
+                                               value="{{ csrf_token() }}">
+                                        <button class="button-secondary" type="submit">
+                                            Retry payment verification
+                                        </button>
+                                    </form>
+                                {% endif %}
+                                <a class="button-link button-secondary"
+                                   href="{{ url_for('edit_booking', booking_id=booking.id) }}">
+                                    Edit trip
+                                </a>
+                                <form method="post"
+                                      action="{{ url_for('cancel_booking', booking_id=booking.id) }}">
+                                    <input type="hidden" name="csrf_token"
+                                           value="{{ csrf_token() }}">
+                                    <button class="button-danger" type="submit">
+                                        Cancel booking
+                                    </button>
+                                </form>
+                            </div>
+                        {% elif booking.payment_status == 'refund_pending' %}
+                            <div class="refund-pending-row">
+                                <p>Refund is being processed by PayPal.</p>
+                                <form method="post"
+                                      action="{{ url_for('check_paypal_refund',
+                                                         booking_id=booking.id) }}">
+                                    <input type="hidden" name="csrf_token"
+                                           value="{{ csrf_token() }}">
+                                    <button class="button-secondary" type="submit">
+                                        Check refund status
+                                    </button>
+                                </form>
+                            </div>
                         {% else %}
-                            <p class="seat-note">Cancelled {{ booking.cancelled_at }}.</p>
+                            <p class="booking-cancelled">
+                                Cancelled {{ booking.cancelled_at }}.
+                            </p>
                         {% endif %}
                     </article>
                 {% endfor %}
             </section>
         {% else %}
-            <p class="empty-state">You do not have any bookings yet.</p>
-            <a class="button-link" href="{{ url_for('trains') }}">Find a train</a>
+            <div class="empty-state">
+                <span class="card-icon">{{ icon("ticket") }}</span>
+                <h2>No journeys just yet</h2>
+                <p>Your next adventure is a few clicks away.</p>
+                <a class="button-link" href="{{ url_for('trains') }}">Find a train {{ icon("arrow") }}</a>
+            </div>
         {% endif %}
-    </main>
-</body>
-</html>
+    </section>
+{% endblock %}

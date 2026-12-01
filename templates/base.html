@@ -1,0 +1,64 @@
+{% from "_icons.html" import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101c35">
+    <link rel="icon" type="image/svg+xml"
+          href="{{ url_for('static', filename='img/favicon.svg') }}">
+    <title>{% block title %}Northstar Rail{% endblock %}</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+    <script defer src="{{ url_for('static', filename='js/ui.js') }}"></script>
+</head>
+<body class="{% block body_class %}app-page{% endblock %}">
+    <div class="site-shell">
+        <header class="site-header">
+            <a class="brand" href="{{ url_for('dashboard') if session.get('user_id') else url_for('login') }}">
+                <span class="brand-mark">{{ icon("train") }}</span>
+                <span class="brand-name">northstar<span>rail</span></span>
+            </a>
+            {% if session.get('user_id') %}
+                <nav class="primary-nav" aria-label="Main navigation">
+                    <a class="{% if request.endpoint == 'dashboard' %}is-active{% endif %}"
+                       href="{{ url_for('dashboard') }}">{{ icon("home") }}<span>Overview</span></a>
+                    <a class="{% if request.endpoint == 'trains' %}is-active{% endif %}"
+                       href="{{ url_for('trains') }}">{{ icon("search") }}<span>Find trains</span></a>
+                    <a class="{% if request.endpoint in ('bookings', 'edit_booking') %}is-active{% endif %}"
+                       href="{{ url_for('bookings') }}">{{ icon("ticket") }}<span>{% if session.get('user_role') in ('staff', 'admin') %}Bookings{% else %}My trips{% endif %}</span></a>
+                    <a class="{% if request.endpoint == 'notifications' %}is-active{% endif %}"
+                       href="{{ url_for('notifications') }}">{{ icon("bell") }}<span>Updates</span>
+                        {% if unread_notifications|default(0) %}
+                            <span class="nav-count">{{ unread_notifications }}</span>
+                        {% endif %}
+                    </a>
+                    {% if session.get('user_role') == 'admin' %}
+                        <a class="{% if request.endpoint in ('manage_trains', 'edit_train') %}is-active{% endif %}"
+                           href="{{ url_for('manage_trains') }}">{{ icon("settings") }}<span>Manage</span></a>
+                    {% endif %}
+                </nav>
+                <div class="header-account">
+                    <span class="role-pill">{{ session.get('user_role', 'member') }}</span>
+                    <form method="post" action="{{ url_for('logout') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="icon-button" type="submit"
+                                aria-label="Log out" title="Log out">
+                            {{ icon("logout") }}
+                        </button>
+                    </form>
+                </div>
+            {% else %}
+                <nav class="auth-nav" aria-label="Account navigation">
+                    <a href="{{ url_for('login') }}">Sign in</a>
+                    <a class="nav-join" href="{{ url_for('register') }}">Create account</a>
+                </nav>
+            {% endif %}
+        </header>
+
+        <main class="main-content {% block main_class %}{% endblock %}">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</body>
+</html>
