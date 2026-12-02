@@ -123,6 +123,10 @@ class TrainBookingTests(unittest.TestCase):
             },
         )
         self.assertIn(b"seat-booked", seat_response.data)
+        self.assertRegex(
+            seat_response.data,
+            br'<button class="seat-button seat-booked"\s+type="button"\s+disabled',
+        )
         self.assertNotIn(b"Not available (already booked)", seat_response.data)
         available_seat_one = re.compile(
             br'name="seat_number"\s+type="radio"\s+value="1"'
