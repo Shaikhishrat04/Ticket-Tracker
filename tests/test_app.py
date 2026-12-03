@@ -107,6 +107,7 @@ class TrainBookingTests(unittest.TestCase):
         self.assertIn(b"Confirm your journey", confirmation_response.data)
         self.assertIn(b"Seat fare", confirmation_response.data)
         self.assertIn(b"49.50", confirmation_response.data)
+        self.assertNotIn(b"Payment is not enabled in this demo", confirmation_response.data)
         self.assertEqual(
             self.client.get("/bookings").get_data(as_text=True).count("LNER Azuma"),
             0,
@@ -243,6 +244,186 @@ class TrainBookingTests(unittest.TestCase):
             user_session["user_role"] = "admin"
         self.assertEqual(self.client.get("/admin/trains").status_code, 200)
 
+    def test_member_cannot_edit_or_cancel_another_users_booking(self):
+        journey_date = (date.today() + timedelta(days=1)).isoformat()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute(
+                """
+                INSERT INTO bookings
+                    (user_id, train_id, journey_date, seat_number, fare_pence)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (self.staff_user_id, self.train_id, journey_date, 2, 4950),
+            )
+            db.commit()
+            booking_id = db.execute(
+                "SELECT id FROM bookings WHERE user_id = ?",
+                (self.staff_user_id,),
+            ).fetchone()[0]
+
+        edit_url = "/bookings/{}/edit".format(booking_id)
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                edit_url,
+                data={"journey_date": journey_date, "seat_number": "3"},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/bookings/{}/cancel".format(booking_id)
+            ).status_code,
+            302,
+        )
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            state = db.execute(
+                """
+                SELECT user_id, journey_date, seat_number, status
+                FROM bookings WHERE id = ?
+                """,
+                (booking_id,),
+            ).fetchone()
+        self.assertEqual(
+            state,
+            (self.staff_user_id, journey_date, 2, "booked"),
+        )
+
+    def test_only_admin_can_create_update_or_delete_trains(self):
+        new_train = {
+            "name": "Unauthorized Service",
+            "origin": "Leeds",
+            "destination": "York",
+            "departure_time": "12:00",
+            "arrival_time": "13:00",
+            "total_seats": "30",
+            "fare": "10.00",
+        }
+        edit_url = "/admin/trains/{}/edit".format(self.train_id)
+        delete_url = "/admin/trains/{}/delete".format(self.train_id)
+
+        for user_id, email, name, role in (
+            (self.user_id, "test@example.com", "Test User", "member"),
+            (self.staff_user_id, "staff@example.com", "Support Staff", "staff"),
+        ):
+            with self.client.session_transaction() as user_session:
+                user_session["user_id"] = user_id
+                user_session["user_email"] = email
+                user_session["user_name"] = name
+                user_session["user_role"] = role
+            self.assertEqual(
+                self.client.post("/admin/trains", data=new_train).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(edit_url, data=new_train).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(delete_url).status_code,
+                403,
+            )
+
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            new_train_count = db.execute(
+                "SELECT COUNT(*) FROM trains WHERE name = ?",
+                ("Unauthorized Service",),
+            ).fetchone()[0]
+            original_train = db.execute(
+                "SELECT name, active FROM trains WHERE id = ?",
+                (self.train_id,),
+            ).fetchone()
+        self.assertEqual(new_train_count, 0)
+        self.assertEqual(original_train, ("LNER Azuma", 1))
+
+    def test_existing_session_loses_access_after_role_is_revoked(self):
+        journey_date = (date.today() + timedelta(days=1)).isoformat()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute(
+                """
+                INSERT INTO bookings
+                    (user_id, train_id, journey_date, seat_number, fare_pence)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (self.staff_user_id, self.train_id, journey_date, 2, 4950),
+            )
+            db.execute(
+                "UPDATE users SET role = 'member' WHERE id = ?",
+                (self.admin_user_id,),
+            )
+            db.commit()
+        with self.client.session_transaction() as user_session:
+            user_session["user_id"] = self.admin_user_id
+            user_session["user_email"] = "admin@example.com"
+            user_session["user_name"] = "Train Admin"
+            user_session["user_role"] = "admin"
+
+        self.assertEqual(self.client.get("/admin/trains").status_code, 403)
+        bookings_page = self.client.get("/bookings")
+        self.assertNotIn(b"staff@example.com", bookings_page.data)
+        with self.client.session_transaction() as user_session:
+            self.assertEqual(user_session["user_role"], "member")
+
+    def test_csrf_rejects_mutations_when_protection_is_enabled(self):
+        app.config["WTF_CSRF_ENABLED"] = True
+        with self.client.session_transaction() as user_session:
+            user_session["user_id"] = self.admin_user_id
+            user_session["user_email"] = "admin@example.com"
+            user_session["user_name"] = "Train Admin"
+            user_session["user_role"] = "admin"
+        paths = (
+            "/bookings/confirm",
+            "/bookings",
+            "/bookings/1/edit",
+            "/bookings/1/cancel",
+            "/bookings/1/counter-payment/confirm",
+            "/admin/trains",
+            "/admin/trains/1/edit",
+            "/admin/trains/1/delete",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.client.post(path).status_code,
+                    400,
+                    "POST {} should reject a missing CSRF token".format(path),
+                )
+
+    def test_two_sessions_cannot_reserve_the_same_seat(self):
+        journey_date = (date.today() + timedelta(days=1)).isoformat()
+        booking_form = {
+            "train_id": str(self.train_id),
+            "journey_date": journey_date,
+            "seat_number": "1",
+        }
+        second_client = app.test_client()
+        with second_client.session_transaction() as user_session:
+            user_session["user_id"] = self.staff_user_id
+            user_session["user_email"] = "staff@example.com"
+            user_session["user_name"] = "Support Staff"
+            user_session["user_role"] = "staff"
+
+        first_review = self.client.post("/bookings/confirm", data=booking_form)
+        second_review = second_client.post(
+            "/bookings/confirm", data=booking_form
+        )
+        self.assertEqual(first_review.status_code, 200)
+        self.assertEqual(second_review.status_code, 200)
+        first_reservation = self.client.post("/bookings", data=booking_form)
+        second_reservation = second_client.post("/bookings", data=booking_form)
+        self.assertEqual(first_reservation.status_code, 302)
+        self.assertEqual(second_reservation.status_code, 302)
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            active_bookings = db.execute(
+                """
+                SELECT COUNT(*) FROM bookings
+                WHERE train_id = ? AND journey_date = ? AND seat_number = 1
+                  AND status = 'booked'
+                """,
+                (self.train_id, journey_date),
+            ).fetchone()[0]
+        self.assertEqual(active_bookings, 1)
+
     def test_admin_can_create_update_and_delete_train_services(self):
         with self.client.session_transaction() as user_session:
             user_session["user_id"] = self.admin_user_id
@@ -318,6 +499,21 @@ class TrainBookingTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(archived, 0)
         self.assertIsNotNone(preserved_booking)
+        archived_attempt = self.client.post(
+            "/bookings/confirm",
+            data={
+                "train_id": str(self.train_id),
+                "journey_date": (date.today() + timedelta(days=3)).isoformat(),
+                "seat_number": "4",
+            },
+        )
+        self.assertEqual(archived_attempt.status_code, 302)
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            booking_count = db.execute(
+                "SELECT COUNT(*) FROM bookings WHERE train_id = ?",
+                (self.train_id,),
+            ).fetchone()[0]
+        self.assertEqual(booking_count, 1)
 
     def test_booking_and_cancellation_pages_require_a_signed_in_user(self):
         with self.client.session_transaction() as user_session:
@@ -347,27 +543,41 @@ class TrainBookingTests(unittest.TestCase):
         }
         confirmation = self.client.post("/bookings/confirm", data=booking_form)
         self.assertEqual(confirmation.status_code, 200)
-        self.assertIn(b"Continue to PayPal", confirmation.data)
+        self.assertIn(b"Pay at the station counter", confirmation.data)
 
-        with patch(
-            "app.create_paypal_order",
-            return_value=(
-                "order-123",
-                "https://www.sandbox.paypal.com/checkoutnow?token=order-123",
-            ),
-        ):
-            checkout = self.client.post("/bookings", data=booking_form)
-        self.assertEqual(checkout.status_code, 302)
-        self.assertIn("www.sandbox.paypal.com", checkout.headers["Location"])
+        reservation = self.client.post("/bookings", data=booking_form)
+        self.assertEqual(reservation.status_code, 302)
         with closing(sqlite3.connect(app.config["DATABASE"])) as db:
-            booking_id, payment_status = db.execute(
+            booking_id = db.execute(
                 """
-                SELECT id, payment_status FROM bookings
-                WHERE paypal_order_id = ?
+                SELECT id FROM bookings
+                WHERE user_id = ? AND train_id = ? AND journey_date = ?
+                  AND seat_number = ?
                 """,
-                ("order-123",),
+                (self.user_id, self.train_id, journey_date, 1),
+            ).fetchone()[0]
+            db.execute(
+                """
+                UPDATE bookings
+                SET payment_method = 'paypal', paypal_order_id = ?,
+                    paypal_approval_url = ?
+                WHERE id = ?
+                """,
+                (
+                    "order-123",
+                    "https://www.sandbox.paypal.com/checkoutnow?token=order-123",
+                    booking_id,
+                ),
+            )
+            db.commit()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            payment_status, payment_method = db.execute(
+                """
+                SELECT payment_status, payment_method FROM bookings WHERE id = ?
+                """,
+                (booking_id,),
             ).fetchone()
-        self.assertEqual(payment_status, "pending")
+        self.assertEqual((payment_status, payment_method), ("pending", "paypal"))
 
         capture_response = {
             "id": "order-123",
@@ -427,6 +637,115 @@ class TrainBookingTests(unittest.TestCase):
         self.assertEqual(notification_count, 3)
         self.assertEqual(self.client.get("/notifications").status_code, 200)
 
+    def test_counter_payment_requires_staff_and_cancellation_does_not_refund_online(self):
+        app.config.update(
+            PAYPAL_CLIENT_ID="",
+            PAYPAL_CLIENT_SECRET="",
+            PAYPAL_MODE="sandbox",
+            PUBLIC_BASE_URL="",
+        )
+        journey_date = (date.today() + timedelta(days=1)).isoformat()
+        booking_form = {
+            "train_id": str(self.train_id),
+            "journey_date": journey_date,
+            "seat_number": "1",
+        }
+        confirmation = self.client.post("/bookings/confirm", data=booking_form)
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertIn(b"Pay at the station counter", confirmation.data)
+        reservation = self.client.post("/bookings", data=booking_form)
+        self.assertEqual(reservation.status_code, 302)
+        self.assertTrue(reservation.headers["Location"].endswith("/bookings"))
+
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            booking_id = db.execute(
+                """
+                SELECT id FROM bookings
+                WHERE user_id = ? AND train_id = ? AND journey_date = ?
+                  AND seat_number = ?
+                """,
+                (self.user_id, self.train_id, journey_date, 1),
+            ).fetchone()[0]
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            pending_state = db.execute(
+                "SELECT payment_status, payment_method FROM bookings WHERE id = ?",
+                (booking_id,),
+            ).fetchone()
+        self.assertEqual(pending_state, ("pending", "counter"))
+        member_bookings = self.client.get("/bookings")
+        self.assertIn(b"Pay at the station counter", member_bookings.data)
+        self.assertNotIn(b"Choose payment method", member_bookings.data)
+        self.assertNotIn(b"Card preview", member_bookings.data)
+        self.assertNotIn(b"PayPal checkout", member_bookings.data)
+        self.assertEqual(
+            self.client.get("/bookings/{}/payment".format(booking_id)).status_code,
+            404,
+        )
+
+        with patch("app.paypal_api_request") as paypal_request:
+            denied = self.client.post(
+                "/bookings/{}/counter-payment/confirm".format(booking_id)
+            )
+        self.assertEqual(denied.status_code, 403)
+        paypal_request.assert_not_called()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            state = db.execute(
+                "SELECT payment_status FROM bookings WHERE id = ?",
+                (booking_id,),
+            ).fetchone()[0]
+        self.assertEqual(state, "pending")
+
+        with self.client.session_transaction() as user_session:
+            user_session["user_id"] = self.staff_user_id
+            user_session["user_email"] = "staff@example.com"
+            user_session["user_name"] = "Support Staff"
+            user_session["user_role"] = "staff"
+        self.assertIn(b"Confirm counter payment", self.client.get("/bookings").data)
+        with patch("app.paypal_api_request") as paypal_request:
+            confirmed = self.client.post(
+                "/bookings/{}/counter-payment/confirm".format(booking_id)
+            )
+        self.assertEqual(confirmed.status_code, 302)
+        paypal_request.assert_not_called()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            paid_state = db.execute(
+                "SELECT status, payment_status, payment_method FROM bookings WHERE id = ?",
+                (booking_id,),
+            ).fetchone()
+        self.assertEqual(paid_state, ("booked", "paid", "counter"))
+        with patch("app.paypal_api_request") as paypal_request:
+            duplicate_confirmation = self.client.post(
+                "/bookings/{}/counter-payment/confirm".format(booking_id)
+            )
+        self.assertEqual(duplicate_confirmation.status_code, 302)
+        paypal_request.assert_not_called()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            confirmation_notifications = db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE booking_id = ?",
+                (booking_id,),
+            ).fetchone()[0]
+        self.assertEqual(confirmation_notifications, 2)
+
+        with self.client.session_transaction() as user_session:
+            user_session["user_id"] = self.user_id
+            user_session["user_email"] = "test@example.com"
+            user_session["user_name"] = "Test User"
+            user_session["user_role"] = "member"
+        with patch("app.paypal_api_request") as paypal_request:
+            cancellation = self.client.post(
+                "/bookings/{}/cancel".format(booking_id),
+                follow_redirects=True,
+            )
+        self.assertEqual(cancellation.status_code, 200)
+        self.assertIn(b"contact station staff about a refund", cancellation.data)
+        paypal_request.assert_not_called()
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            final_state = db.execute(
+                "SELECT status, payment_status FROM bookings WHERE id = ?",
+                (booking_id,),
+            ).fetchone()
+        self.assertEqual(final_state, ("cancelled", "cancelled"))
+
     def test_paypal_capture_with_wrong_amount_does_not_confirm_booking(self):
         app.config.update(
             PAYPAL_CLIENT_ID="sandbox-client",
@@ -441,19 +760,26 @@ class TrainBookingTests(unittest.TestCase):
             "seat_number": "1",
         }
         self.client.post("/bookings/confirm", data=booking_form)
-        with patch(
-            "app.create_paypal_order",
-            return_value=(
-                "order-wrong",
-                "https://www.sandbox.paypal.com/checkoutnow?token=order-wrong",
-            ),
-        ):
-            self.client.post("/bookings", data=booking_form)
+        reservation = self.client.post("/bookings", data=booking_form)
+        self.assertEqual(reservation.status_code, 302)
         with closing(sqlite3.connect(app.config["DATABASE"])) as db:
             booking_id = db.execute(
-                "SELECT id FROM bookings WHERE paypal_order_id = ?",
-                ("order-wrong",),
+                """
+                SELECT id FROM bookings
+                WHERE user_id = ? AND train_id = ? AND journey_date = ?
+                  AND seat_number = ?
+                """,
+                (self.user_id, self.train_id, journey_date, 1),
             ).fetchone()[0]
+            db.execute(
+                """
+                UPDATE bookings
+                SET payment_method = 'paypal', paypal_order_id = ?
+                WHERE id = ?
+                """,
+                ("order-wrong", booking_id),
+            )
+            db.commit()
 
         mismatched_capture = {
             "id": "order-wrong",
@@ -496,7 +822,7 @@ class TrainBookingTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(state_after_cancel_attempt, ("booked", "processing"))
 
-    def test_partial_paypal_configuration_does_not_create_free_booking(self):
+    def test_partial_paypal_configuration_keeps_counter_booking_pending(self):
         app.config["PAYPAL_CLIENT_ID"] = "sandbox-client"
         journey_date = (date.today() + timedelta(days=1)).isoformat()
         response = self.client.post(
@@ -507,13 +833,25 @@ class TrainBookingTests(unittest.TestCase):
                 "seat_number": "1",
             },
         )
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
+        reservation = self.client.post(
+            "/bookings",
+            data={
+                "train_id": str(self.train_id),
+                "journey_date": journey_date,
+                "seat_number": "1",
+            },
+        )
+        self.assertEqual(reservation.status_code, 302)
         with closing(sqlite3.connect(app.config["DATABASE"])) as db:
-            booking_count = db.execute(
-                "SELECT COUNT(*) FROM bookings WHERE user_id = ?",
+            booking_state = db.execute(
+                """
+                SELECT payment_status, payment_method FROM bookings
+                WHERE user_id = ?
+                """,
                 (self.user_id,),
-            ).fetchone()[0]
-        self.assertEqual(booking_count, 0)
+            ).fetchone()
+        self.assertEqual(booking_state, ("pending", "counter"))
 
     def test_login_throttles_repeated_failures(self):
         for _ in range(5):
@@ -643,6 +981,7 @@ class TrainBookingTests(unittest.TestCase):
                 ).fetchone()
             self.assertEqual(payment_status, "not_required")
             self.assertIn("paypal_order_id", columns)
+            self.assertIn("payment_method", columns)
             self.assertIn("paypal_capture_id", columns)
             self.assertIsNotNone(notifications_table)
         finally:

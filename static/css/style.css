@@ -373,7 +373,7 @@ h3 {
     color: #16794d;
 }
 
-.demo-note {
+.sample-note {
     color: var(--muted);
     font-size: 12px;
 }
@@ -797,7 +797,7 @@ input::placeholder {
     color: #8be1d8;
 }
 
-.search-hero .demo-note {
+.search-hero .sample-note {
     margin: 12px 0 0;
     color: rgba(255, 255, 255, 0.57);
     font-size: 11px;
@@ -1380,6 +1380,12 @@ label.seat-button {
     align-items: center;
     justify-content: center;
     padding: 11px 18px;
+}
+
+.booking-payment-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
 }
 
 .button-link {

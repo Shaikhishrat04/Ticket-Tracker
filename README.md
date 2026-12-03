@@ -1,8 +1,8 @@
 # UK Train Ticket Tracker
 
-This Flask application demonstrates UK train search, seat reservations, booking
-management, role-based access, and optional PayPal checkout. Train schedules and
-fares are illustrative; the app is not connected to live railway operators.
+This Flask application provides UK train search, seat reservations, booking
+management, and role-based access. Train schedules and fares are illustrative;
+the app is not connected to live railway operators.
 
 ## Run locally
 
@@ -16,8 +16,9 @@ flask --app app run
 ```
 
 The SQLite database and generated Flask secret key are stored in `instance\`.
-New users can register as members. For local/demo use without PayPal credentials,
-bookings are marked as unpaid demo bookings and no money is collected.
+New users can register as members. After reserving a seat, passengers pay at a
+station counter. The booking stays pending until a staff member or admin
+confirms receipt from the booking management page.
 
 ## Privileged accounts
 
@@ -36,32 +37,11 @@ privileged accounts, use `flask --app app create-user --role staff` or
 Members manage their own bookings. Staff can review bookings across passengers.
 Admins can also create, update, and archive train services.
 
-## PayPal sandbox or live checkout
-
-Create PayPal REST API credentials and set them in the process environment.
-Never commit credentials to the repository. PayPal return URLs require the
-public HTTPS URL of the deployed app:
-
-```powershell
-$env:PAYPAL_CLIENT_ID = "your-client-id"
-$env:PAYPAL_CLIENT_SECRET = "your-client-secret"
-$env:PAYPAL_MODE = "sandbox"
-$env:PUBLIC_BASE_URL = "https://your-public-host"
-$env:SESSION_COOKIE_SECURE = "true"
-flask --app app run
-```
-
-Use `PAYPAL_MODE=live` only with live credentials and a production HTTPS
-deployment. The app creates and captures orders server-side, verifies the
-captured GBP amount before confirming a ticket, and requests full refunds when
-paid bookings are cancelled. Refunds reported as pending can be checked again
-from the bookings page. Booking and payment updates appear in the in-app
-notifications page; email notifications are not configured.
-
-If either PayPal credential is provided but the configuration is incomplete,
-new bookings are blocked rather than silently treated as paid. Without PayPal
-credentials and in demo mode, the application clearly labels bookings as
-unpaid sample bookings.
+Booking and payment updates appear in the in-app notifications page; email
+notifications are not configured. If a counter-paid booking is cancelled, the
+passenger should contact station staff about any refund. Payment records from
+older versions are retained; configured PayPal credentials are only needed to
+complete refunds for those older online payments.
 
 ## Tests
 

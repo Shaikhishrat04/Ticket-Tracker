@@ -32,7 +32,18 @@
                             <div>
                                 <span class="status {{ booking.status }}">{{ booking.status }}</span>
                                 <span class="status {{ booking.payment_status }}">
-                                    {{ booking.payment_status|replace('_', ' ') }}
+                                    {% if booking.payment_method == 'counter'
+                                          and booking.payment_status == 'pending' %}
+                                        awaiting counter payment
+                                    {% elif booking.payment_method == 'counter'
+                                          and booking.payment_status == 'paid' %}
+                                        paid at counter
+                                    {% elif booking.payment_method == 'card_demo'
+                                          and booking.payment_status == 'paid' %}
+                                        practice payment
+                                    {% else %}
+                                        {{ booking.payment_status|replace('_', ' ') }}
+                                    {% endif %}
                                 </span>
                             </div>
                         </div>
@@ -55,12 +66,23 @@
 
                         {% if booking.status == 'booked' %}
                             <div class="booking-actions">
-                                {% if booking.payment_status == 'pending' %}
-                                    <a class="button-link"
-                                       href="{{ url_for('paypal_checkout',
-                                                        booking_id=booking.id) }}">
-                                        Complete PayPal payment
-                                    </a>
+                                {% if booking.payment_method == 'counter'
+                                      and booking.payment_status == 'pending' %}
+                                    {% if can_manage_bookings %}
+                                        <form method="post"
+                                              action="{{ url_for('confirm_counter_payment',
+                                                                 booking_id=booking.id) }}">
+                                            <input type="hidden" name="csrf_token"
+                                                   value="{{ csrf_token() }}">
+                                            <button type="submit">
+                                                Confirm counter payment
+                                            </button>
+                                        </form>
+                                    {% else %}
+                                        <p class="booking-payment-note">
+                                            Pay at the station counter. Staff will confirm payment.
+                                        </p>
+                                    {% endif %}
                                 {% elif booking.payment_status == 'processing' %}
                                     <form method="post"
                                           action="{{ url_for('retry_paypal_capture',
@@ -71,6 +93,10 @@
                                             Retry payment verification
                                         </button>
                                     </form>
+                                {% elif booking.payment_status == 'pending' %}
+                                    <p class="booking-payment-note">
+                                        Payment is pending. Please contact staff for help.
+                                    </p>
                                 {% endif %}
                                 <a class="button-link button-secondary"
                                    href="{{ url_for('edit_booking', booking_id=booking.id) }}">

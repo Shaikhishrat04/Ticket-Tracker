@@ -66,6 +66,23 @@ app.config["SECRET_KEY"] = load_secret_key()
 CSRFProtect(app)
 
 
+@app.before_request
+def refresh_authenticated_user_role():
+    user_id = session.get("user_id")
+    if user_id is None:
+        return
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        user = db.execute(
+            "SELECT role FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    if user is None:
+        session.clear()
+        return
+    session["user_role"] = user[0]
+
+
 class PayPalError(Exception):
     pass
 
@@ -152,6 +169,7 @@ def init_db():
                         'failed', 'cancelled', 'refund_pending', 'refund_failed',
                         'refunded'
                     )),
+                payment_method TEXT,
                 paypal_order_id TEXT,
                 paypal_approval_url TEXT,
                 paypal_capture_id TEXT,
@@ -174,6 +192,8 @@ def init_db():
                     DEFAULT 'not_required'
                 """
             )
+        if "payment_method" not in booking_columns:
+            db.execute("ALTER TABLE bookings ADD COLUMN payment_method TEXT")
         for column in (
             "paypal_order_id",
             "paypal_approval_url",
@@ -184,6 +204,12 @@ def init_db():
                 db.execute(
                     "ALTER TABLE bookings ADD COLUMN {} TEXT".format(column)
                 )
+        db.execute(
+            """
+            UPDATE bookings SET payment_method = 'paypal'
+            WHERE payment_method IS NULL AND paypal_order_id IS NOT NULL
+            """
+        )
         db.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS unique_active_train_seat
@@ -500,6 +526,16 @@ def public_url(endpoint, **values):
     return configured_base.rstrip("/") + url_for(endpoint, **values)
 
 
+def paypal_checkout_is_available():
+    if not paypal_is_configured():
+        return False
+    try:
+        public_url("paypal_success")
+    except PayPalError:
+        return False
+    return True
+
+
 def create_paypal_order(booking):
     amount = "{:.2f}".format(Decimal(booking["fare_pence"]) / 100)
     result = paypal_api_request(
@@ -527,6 +563,7 @@ def create_paypal_order(booking):
                 "user_action": "PAY_NOW",
             },
         },
+        request_id="booking-{}".format(booking["id"]),
     )
     order_id = result.get("id")
     links = result.get("links", [])
@@ -1296,17 +1333,6 @@ def confirm_booking():
             )
         )
 
-    if paypal_setup_requested() and not paypal_is_configured():
-        flash("PayPal is not fully configured. No booking was created.", "error")
-        return redirect(
-            url_for(
-                "trains",
-                origin=train["origin"],
-                destination=train["destination"],
-                journey_date=journey_date,
-            )
-        )
-
     session["pending_booking"] = {
         "train_id": train_id,
         "journey_date": journey_date,
@@ -1317,7 +1343,6 @@ def confirm_booking():
         train=train,
         journey_date=journey_date,
         seat_number=seat_number,
-        paypal_enabled=paypal_is_configured(),
     )
 
 
@@ -1349,14 +1374,7 @@ def bookings():
             flash("Please review your journey and confirm before booking.", "error")
             return redirect(url_for("trains", journey_date=journey_date))
 
-        if paypal_setup_requested() and not paypal_is_configured():
-            flash(
-                "PayPal is not fully configured. No booking was created.",
-                "error",
-            )
-            return redirect(url_for("trains", journey_date=journey_date))
-
-        payment_status = "pending" if paypal_is_configured() else "not_required"
+        payment_status = "pending"
         try:
             with closing(sqlite3.connect(app.config["DATABASE"])) as db:
                 db.execute("PRAGMA foreign_keys = ON")
@@ -1382,8 +1400,8 @@ def bookings():
                     """
                     INSERT INTO bookings
                         (user_id, train_id, journey_date, seat_number,
-                         fare_pence, payment_status)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                         fare_pence, payment_status, payment_method)
+                    VALUES (?, ?, ?, ?, ?, ?, 'counter')
                     """,
                     (
                         session["user_id"],
@@ -1411,60 +1429,16 @@ def bookings():
                 )
             )
 
-        if payment_status == "pending":
-            booking = {
-                "id": booking_id,
-                "fare_pence": train["fare_pence"],
-                "train_name": train["name"],
-                "origin": train["origin"],
-                "destination": train["destination"],
-            }
-            try:
-                order_id, approval_url = create_paypal_order(booking)
-                with closing(sqlite3.connect(app.config["DATABASE"])) as db:
-                    cursor = db.execute(
-                        """
-                        UPDATE bookings
-                        SET paypal_order_id = ?, paypal_approval_url = ?
-                        WHERE id = ? AND payment_status = 'pending'
-                          AND status = 'booked'
-                        """,
-                        (order_id, approval_url, booking_id),
-                    )
-                    db.commit()
-                if cursor.rowcount != 1:
-                    raise PayPalError("The booking is no longer available.")
-            except PayPalError:
-                set_booking_payment_state(
-                    booking_id, "failed", booking_status="cancelled"
-                )
-                add_notification(
-                    session["user_id"],
-                    "Payment could not be started. Your seat was released; "
-                    "please try booking again.",
-                    booking_id,
-                )
-                flash(
-                    "PayPal checkout could not be started. Your seat was released; "
-                    "please try again.",
-                    "error",
-                )
-                return redirect(url_for("bookings"))
-
-            add_notification(
-                session["user_id"],
-                "Your seat is reserved. Complete PayPal checkout to confirm "
-                "your booking.",
-                booking_id,
-            )
-            return redirect(approval_url)
-
         add_notification(
             session["user_id"],
-            "Your booking is confirmed. Payment is not enabled in this demo.",
+            "Your seat is reserved. Pay at the station counter; staff will confirm "
+            "your payment.",
             booking_id,
         )
-        flash("Your seat has been booked.", "success")
+        flash(
+            "Your seat is reserved. Please pay at the station counter.",
+            "success",
+        )
         return redirect(url_for("bookings"))
 
     can_manage_bookings = session.get("user_role") in ("staff", "admin")
@@ -1476,6 +1450,7 @@ def bookings():
                    bookings.seat_number,
                    bookings.fare_pence, bookings.status, bookings.booked_at,
                    bookings.cancelled_at, bookings.payment_status,
+                   bookings.payment_method,
                    bookings.paypal_approval_url,
                    trains.name AS train_name, trains.origin, trains.destination,
                    trains.departure_time, trains.arrival_time,
@@ -1494,6 +1469,47 @@ def bookings():
         bookings=booking_rows,
         can_manage_bookings=can_manage_bookings,
     )
+
+
+@app.route(
+    "/bookings/<int:booking_id>/counter-payment/confirm",
+    methods=["POST"],
+)
+@role_required("staff", "admin")
+def confirm_counter_payment(booking_id):
+    booking = get_booking_for_current_user(booking_id)
+    if (
+        not booking
+        or booking["status"] != "booked"
+        or booking["payment_status"] != "pending"
+        or booking["payment_method"] != "counter"
+    ):
+        flash("This booking is not awaiting counter payment.", "error")
+        return redirect(url_for("bookings"))
+
+    with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+        db.execute("BEGIN IMMEDIATE")
+        cursor = db.execute(
+            """
+            UPDATE bookings
+            SET payment_status = 'paid'
+            WHERE id = ? AND status = 'booked'
+              AND payment_status = 'pending' AND payment_method = 'counter'
+            """,
+            (booking_id,),
+        )
+        db.commit()
+    if cursor.rowcount != 1:
+        flash("This booking is no longer awaiting counter payment.", "error")
+        return redirect(url_for("bookings"))
+
+    add_notification(
+        booking["user_id"],
+        "Station-counter payment received. Your booking is confirmed.",
+        booking_id,
+    )
+    flash("Counter payment confirmed.", "success")
+    return redirect(url_for("bookings"))
 
 
 @app.route("/payments/paypal/<int:booking_id>/checkout")
@@ -1753,6 +1769,75 @@ def cancel_booking(booking_id):
 
     if booking["payment_status"] == "processing":
         flash("Payment is being checked. Try cancelling again in a moment.", "error")
+        return redirect(url_for("bookings"))
+
+    if (
+        booking["payment_status"] == "paid"
+        and booking["payment_method"] == "card_demo"
+    ):
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                """
+                UPDATE bookings
+                SET status = 'cancelled', payment_status = 'cancelled',
+                    cancelled_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'booked'
+                  AND payment_status = 'paid' AND payment_method = 'card_demo'
+                  AND (? = 1 OR user_id = ?)
+                """,
+                (
+                    booking_id,
+                    int(session.get("user_role") in ("staff", "admin")),
+                    session["user_id"],
+                ),
+            )
+            db.commit()
+        if cursor.rowcount != 1:
+            flash("That booking is already being changed.", "error")
+            return redirect(url_for("bookings"))
+        add_notification(
+            booking["user_id"],
+            "Your practice card booking was cancelled. No payment was taken.",
+            booking_id,
+        )
+        flash("Booking cancelled. No payment was taken.", "success")
+        return redirect(url_for("bookings"))
+
+    if (
+        booking["payment_status"] == "paid"
+        and booking["payment_method"] == "counter"
+    ):
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                """
+                UPDATE bookings
+                SET status = 'cancelled', payment_status = 'cancelled',
+                    cancelled_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND status = 'booked'
+                  AND payment_status = 'paid' AND payment_method = 'counter'
+                  AND (? = 1 OR user_id = ?)
+                """,
+                (
+                    booking_id,
+                    int(session.get("user_role") in ("staff", "admin")),
+                    session["user_id"],
+                ),
+            )
+            db.commit()
+        if cursor.rowcount != 1:
+            flash("That booking is already being changed.", "error")
+            return redirect(url_for("bookings"))
+        add_notification(
+            booking["user_id"],
+            "Your booking was cancelled. Contact station staff about a counter-payment refund.",
+            booking_id,
+        )
+        flash(
+            "Booking cancelled. Please contact station staff about a refund.",
+            "success",
+        )
         return redirect(url_for("bookings"))
 
     is_paid = booking["payment_status"] in ("paid", "refund_failed")

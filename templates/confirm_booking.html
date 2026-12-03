@@ -9,11 +9,7 @@
             <p class="eyebrow">One last look</p>
             <h1>Confirm your journey</h1>
             <p class="subtitle">
-                {% if paypal_enabled %}
-                    Make sure everything looks right before continuing to secure PayPal checkout.
-                {% else %}
-                    Check your seat and sample fare before confirming your booking.
-                {% endif %}
+                Review your trip and reserve your seat. Pay at the station counter.
             </p>
         </div>
 
@@ -40,11 +36,6 @@
                 <span>Seat fare</span>
                 <strong>£{{ "%.2f"|format(train.fare_pence / 100) }}</strong>
             </div>
-            {% if not paypal_enabled %}
-                <p class="demo-note">
-                    Sample fare only. No payment is taken in this demo.
-                </p>
-            {% endif %}
         </section>
 
         <form class="confirmation-actions" method="post"
@@ -54,11 +45,7 @@
             <input type="hidden" name="journey_date" value="{{ journey_date }}">
             <input type="hidden" name="seat_number" value="{{ seat_number }}">
             <button type="submit">
-                {% if paypal_enabled %}
-                    Continue to PayPal {{ icon("arrow") }}
-                {% else %}
-                    Confirm booking {{ icon("arrow") }}
-                {% endif %}
+                Reserve seat & pay at the station {{ icon("arrow") }}
             </button>
             <a class="button-link button-secondary"
                href="{{ url_for('trains', origin=train.origin,
