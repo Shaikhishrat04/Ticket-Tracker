@@ -37,7 +37,9 @@
                     <label for="full-name">Full name</label>
                     <input id="full-name" name="full_name" type="text"
                            placeholder="Your full name" autocomplete="name"
-                           maxlength="120" required>
+                           maxlength="120"
+                           title="Use letters, spaces, apostrophes, or hyphens; no numbers."
+                           required>
                 </div>
                 <div>
                     <label for="email">Email address</label>
@@ -48,13 +50,15 @@
                 <div>
                     <label for="phone">Phone number <span class="optional">(optional)</span></label>
                     <input id="phone" name="phone" type="tel"
-                           placeholder="Your phone number" autocomplete="tel"
-                           maxlength="30">
+                           placeholder="11 digits, e.g. 07700900123"
+                           autocomplete="tel" inputmode="numeric"
+                           pattern="0[0-9]{10}" maxlength="11"
+                           title="Enter 11 digits beginning with 0.">
                 </div>
                 <div>
                     <label for="password">Password</label>
                     <input id="password" name="password" type="password"
-                           placeholder="At least 8 characters"
+                           placeholder="8+ characters and one special character"
                            autocomplete="new-password" minlength="8" required>
                 </div>
                 <div>

@@ -207,10 +207,16 @@ must be at least 8 characters.
    admin confirms receipt.
 4. View, edit, or cancel your own bookings and view your notifications.
 
-Standard-user passwords must be at least 8 characters.
-The phone number on registration is optional. If supplied, it must match the
-accepted UK number format; the application checks format, not ownership or
-whether the number is active.
+Standard-user passwords must be at least 8 characters and include at least
+one special character. Staff passwords must meet the same minimum; admin
+passwords must be at least 12 characters and include a special character.
+Registration names allow Unicode letters, spaces, apostrophes, and hyphens,
+but not numbers. Email addresses receive basic syntax validation; digits are
+allowed in valid addresses.
+
+The phone number on registration is optional. If supplied, it must be exactly
+11 digits beginning with `0` (for example, `07700900123`). The application
+checks the format, not ownership or whether the number is active.
 
 ### Demo credentials
 
@@ -222,21 +228,21 @@ account. Do not publish credentials from a local database.
 
 | Security Control | Purpose | Implementation Status |
 |---|---|---|
-| Password hashing | Avoid storing account passwords in plain text. | **Implemented**  Werkzeug password hashing is used when accounts are created and checked at login. |
-| SQL injection prevention | Keep submitted values separate from SQL commands. | **Implemented**  SQLite queries use bound parameters for values. |
-| Role-based access control | Restrict administrative and staff actions. | **Implemented**  `admin`, `staff`, and `member` roles are checked server-side. |
-| User ownership checks | Stop members from viewing or changing another member's bookings. | **Implemented**  member booking queries are scoped to the signed-in user; staff/admin have broader booking access. |
-| Session security | Protect authenticated session data. | **Partially implemented** a generated or environment-provided secret key is used; cookies are `HttpOnly` and `SameSite=Lax`. `Secure` depends on deployment configuration and can default to false. No explicit idle timeout is configured. |
-| Input validation | Reject malformed or out-of-range data. | **Partially implemented**  server checks names, dates, seat numbers, fares, and UK phone-number format. Email validation is basic, and phone ownership is not verified. |
-| CSRF protection | Prevent forged form submissions from other sites. | **Implemented**  Flask-WTF CSRF protection is enabled and forms include CSRF tokens. |
-| XSS prevention | Escape user-provided content in HTML pages. | **Implemented**  Flask/Jinja template auto-escaping is used; avoid marking user content as safe HTML. |
-| Request-size limit | Limit oversized request bodies. | **Implemented**  Flask request size is capped at 1 MB. |
-| Brute-force protection | Slow repeated password guessing. | **Partially implemented**  login failures are limited to five attempts in a 15-minute window by email or IP. This is not general rate limiting for all routes. |
-| Database integrity | Preserve valid relationships and unique active seat reservations. | **Partially implemented**  database constraints and a unique active-seat index are defined. SQLite foreign-key enforcement is enabled on initialization and selected write connections, rather than through a shared connection helper. |
-| Secure error handling | Avoid disclosing sensitive details when requests fail. | **Partially implemented**  login errors are generic and form errors are user-facing; there is no custom production error-handling or monitoring setup in the repository. |
-| Audit logging | Record security-sensitive changes for later review. | **Not implemented / Future improvement**  login attempts are stored, but there is no general audit trail for admin actions or account changes. |
-| MFA and account recovery | Add stronger protection and safe recovery for accounts. | **Not implemented / Future improvement**  no multi-factor authentication, email verification, or password-reset flow is present. |
-| Dependency auditing | Identify vulnerable third-party packages. | **Not implemented / Future improvement**  dependencies are listed in `requirements.txt`; no lock file or automated dependency audit is configured in the repository. |
+| Password hashing | Avoid storing account passwords in plain text. | **Implemented** — Werkzeug password hashing is used when accounts are created and checked at login. |
+| SQL injection prevention | Keep submitted values separate from SQL commands. | **Implemented** — SQLite queries use bound parameters for values. |
+| Role-based access control | Restrict administrative and staff actions. | **Implemented** — `admin`, `staff`, and `member` roles are checked server-side. |
+| User ownership checks | Stop members from viewing or changing another member's bookings. | **Implemented** — member booking queries are scoped to the signed-in user; staff/admin have broader booking access. |
+| Session security | Protect authenticated session data. | **Partially implemented** — a generated or environment-provided secret key is used; cookies are `HttpOnly` and `SameSite=Lax`. `Secure` depends on deployment configuration and can default to false. No explicit idle timeout is configured. |
+| Input validation | Reject malformed or out-of-range data. | **Partially implemented** — server checks names, email syntax, dates, seat numbers, fares, UK phone format, password length, and a password special character. Email validation is not a complete standards parser; phone ownership and account email are not verified. |
+| CSRF protection | Prevent forged form submissions from other sites. | **Implemented** — Flask-WTF CSRF protection is enabled and forms include CSRF tokens. |
+| XSS prevention | Escape user-provided content in HTML pages. | **Implemented** — Flask/Jinja template auto-escaping is used; avoid marking user content as safe HTML. |
+| Request-size limit | Limit oversized request bodies. | **Implemented** — Flask request size is capped at 1 MB. |
+| Brute-force protection | Slow repeated password guessing. | **Partially implemented** — login failures are limited to five attempts in a 15-minute window by email or IP. This is not general rate limiting for all routes. |
+| Database integrity | Preserve valid relationships and unique active seat reservations. | **Partially implemented** — database constraints and a unique active-seat index are defined. SQLite foreign-key enforcement is enabled on initialization and selected write connections, rather than through a shared connection helper. |
+| Secure error handling | Avoid disclosing sensitive details when requests fail. | **Partially implemented** — login errors are generic and form errors are user-facing; there is no custom production error-handling or monitoring setup in the repository. |
+| Audit logging | Record security-sensitive changes for later review. | **Not implemented / Future improvement** — login attempts are stored, but there is no general audit trail for admin actions or account changes. |
+| MFA and account recovery | Add stronger protection and safe recovery for accounts. | **Not implemented / Future improvement** — no multi-factor authentication, email verification, or password-reset flow is present. |
+| Dependency auditing | Identify vulnerable third-party packages. | **Not implemented / Future improvement** — dependencies are listed in `requirements.txt`; no lock file or automated dependency audit is configured in the repository. |
 
 For production, configure HTTPS and set `SESSION_COOKIE_SECURE=true`. Protect
 the SQLite database and generated secret key from public access, keep
@@ -252,7 +258,7 @@ active:
 python -m unittest discover -s tests
 ```
 
-**Latest verified result:** 20 tests passed. The tests use Python `unittest`,
+**Latest verified result:** 22 tests passed. The tests use Python `unittest`,
 Flask's test client, and temporary SQLite databases. Most test cases disable
 CSRF to simplify form submission; a dedicated test enables it and verifies
 that mutation requests without tokens are rejected.

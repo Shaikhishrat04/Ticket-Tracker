@@ -4,6 +4,7 @@ import os
 import secrets
 import sqlite3
 import time
+import unicodedata
 import urllib.error
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
@@ -366,6 +367,71 @@ def insert_user(full_name, email, phone, role, password):
             (full_name, email, phone, role, generate_password_hash(password)),
         )
         db.commit()
+
+
+def is_valid_person_name(full_name):
+    allowed_separators = " '-\u2019"
+    return (
+        bool(full_name)
+        and len(full_name) <= 120
+        and any(character.isalpha() for character in full_name)
+        and all(
+            character.isalpha()
+            or unicodedata.category(character).startswith("M")
+            or character in allowed_separators
+            for character in full_name
+        )
+    )
+
+
+def is_valid_email_address(email):
+    if len(email) > 254 or email.count("@") != 1:
+        return False
+
+    local_part, domain = email.rsplit("@", 1)
+    allowed_local_characters = (
+        "abcdefghijklmnopqrstuvwxyz"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "0123456789.!#$%&'*+/=?^_`{|}~-"
+    )
+    if (
+        not local_part
+        or len(local_part) > 64
+        or local_part.startswith(".")
+        or local_part.endswith(".")
+        or ".." in local_part
+        or any(character not in allowed_local_characters for character in local_part)
+    ):
+        return False
+
+    domain_labels = domain.split(".")
+    if len(domain_labels) < 2:
+        return False
+    return all(
+        label
+        and len(label) <= 63
+        and label.isascii()
+        and label[0].isalnum()
+        and label[-1].isalnum()
+        and all(character.isalnum() or character == "-" for character in label)
+        for label in domain_labels
+    )
+
+
+def has_password_special_character(password):
+    return any(
+        not character.isalnum() and not character.isspace()
+        for character in password
+    )
+
+
+def is_valid_uk_phone_number(phone):
+    return (
+        len(phone) == 11
+        and phone.startswith("0")
+        and phone.isascii()
+        and phone.isdigit()
+    )
 
 
 def add_notification(user_id, message, booking_id=None):
@@ -736,20 +802,36 @@ def login():
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        full_name = request.form.get("full_name", "").strip()
+        full_name = unicodedata.normalize(
+            "NFC", request.form.get("full_name", "").strip()
+        )
         email = request.form.get("email", "").strip().lower()
         phone = request.form.get("phone", "").strip() or None
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
 
-        if not full_name or len(full_name) > 120:
-            flash("Enter your name (up to 120 characters).", "error")
-        elif not email or "@" not in email or len(email) > 254:
+        if not is_valid_person_name(full_name):
+            flash(
+                "Use letters, spaces, apostrophes, or hyphens for your name "
+                "(up to 120 characters).",
+                "error",
+            )
+        elif not is_valid_email_address(email):
             flash("Enter a valid email address.", "error")
-        elif phone and len(phone) > 30:
-            flash("Phone number must be 30 characters or fewer.", "error")
+        elif phone and len(phone) > 11:
+            flash("Phone number must be 11 characters or fewer.", "error")
+        elif phone and not is_valid_uk_phone_number(phone):
+            flash(
+                "Enter an 11-digit UK phone number beginning with 0.",
+                "error",
+            )
         elif len(password) < 8:
             flash("Your password must be at least 8 characters.", "error")
+        elif not has_password_special_character(password):
+            flash(
+                "Your password must contain at least one special character.",
+                "error",
+            )
         elif password != confirm_password:
             flash("The passwords do not match.", "error")
         else:
@@ -773,27 +855,36 @@ def register():
 )
 def create_user_command(role):
     """Create an admin or staff account from the command line."""
-    full_name = click.prompt("Full name").strip()
+    full_name = unicodedata.normalize("NFC", click.prompt("Full name").strip())
     email = click.prompt("Email address").strip().lower()
     phone = click.prompt("Phone number (optional)", default="", show_default=False)
     password = click.prompt(
         "Password", hide_input=True, confirmation_prompt=True
     )
 
-    if not full_name or len(full_name) > 120:
+    if not is_valid_person_name(full_name):
         raise click.ClickException(
-            "Full name is required and must be 120 characters or fewer."
+            "Use letters, spaces, apostrophes, or hyphens for the full name "
+            "(up to 120 characters)."
         )
-    if not email or "@" not in email or len(email) > 254:
+    if not is_valid_email_address(email):
         raise click.ClickException("Enter a valid email address.")
-    if len(phone) > 30:
-        raise click.ClickException("Phone number must be 30 characters or fewer.")
+    if len(phone) > 11:
+        raise click.ClickException("Phone number must be 11 characters or fewer.")
+    if phone and not is_valid_uk_phone_number(phone):
+        raise click.ClickException(
+            "Enter an 11-digit UK phone number beginning with 0."
+        )
     minimum_password_length = 12 if role.lower() == "admin" else 8
     if len(password) < minimum_password_length:
         raise click.ClickException(
             "Password must be at least {} characters.".format(
                 minimum_password_length
             )
+        )
+    if not has_password_special_character(password):
+        raise click.ClickException(
+            "Password must contain at least one special character."
         )
 
     try:
@@ -816,22 +907,33 @@ def bootstrap_admin_command():
             "An admin account already exists. Use create-user to add another."
         )
 
-    full_name = click.prompt("Admin full name").strip()
+    full_name = unicodedata.normalize(
+        "NFC", click.prompt("Admin full name").strip()
+    )
     email = click.prompt("Admin email address").strip().lower()
     phone = click.prompt("Phone number (optional)", default="", show_default=False)
     password = click.prompt(
         "Admin password", hide_input=True, confirmation_prompt=True
     )
-    if not full_name or len(full_name) > 120:
+    if not is_valid_person_name(full_name):
         raise click.ClickException(
-            "Full name is required and must be 120 characters or fewer."
+            "Use letters, spaces, apostrophes, or hyphens for the full name "
+            "(up to 120 characters)."
         )
-    if not email or "@" not in email or len(email) > 254:
+    if not is_valid_email_address(email):
         raise click.ClickException("Enter a valid email address.")
-    if len(phone) > 30:
-        raise click.ClickException("Phone number must be 30 characters or fewer.")
+    if len(phone) > 11:
+        raise click.ClickException("Phone number must be 11 characters or fewer.")
+    if phone and not is_valid_uk_phone_number(phone):
+        raise click.ClickException(
+            "Enter an 11-digit UK phone number beginning with 0."
+        )
     if len(password) < 12:
         raise click.ClickException("Admin password must be at least 12 characters.")
+    if not has_password_special_character(password):
+        raise click.ClickException(
+            "Admin password must contain at least one special character."
+        )
 
     try:
         with closing(sqlite3.connect(app.config["DATABASE"])) as db:

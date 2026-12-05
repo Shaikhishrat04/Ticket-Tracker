@@ -853,6 +853,177 @@ class TrainBookingTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(booking_state, ("pending", "counter"))
 
+    def test_registration_validates_uk_phone_numbers(self):
+        registration = {
+            "full_name": "Phone Test",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+        }
+        valid_numbers = (
+            ("domestic@example.com", "07700900123"),
+            ("landline@example.com", "02079460018"),
+        )
+        for email, phone in valid_numbers:
+            with self.subTest(phone=phone):
+                response = self.client.post(
+                    "/register",
+                    data=dict(registration, email=email, phone=phone),
+                )
+                self.assertEqual(response.status_code, 302)
+                with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                    stored_phone = db.execute(
+                        "SELECT phone FROM users WHERE email = ?",
+                        (email,),
+                    ).fetchone()[0]
+                self.assertEqual(stored_phone, phone)
+
+        invalid_numbers = (
+            ("letters@example.com", "not a phone"),
+            ("wrong-length@example.com", "0770090012"),
+            ("formatted@example.com", "07700 900123"),
+            ("international@example.com", "+447700900123"),
+            ("wrong-prefix@example.com", "17700900123"),
+            ("non-ascii@example.com", "٠٧٧٠٠٩٠٠١٢٣"),
+        )
+        for email, phone in invalid_numbers:
+            with self.subTest(phone=phone):
+                response = self.client.post(
+                    "/register",
+                    data=dict(registration, email=email, phone=phone),
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b"phone number", response.data.lower())
+                with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                    user = db.execute(
+                        "SELECT id FROM users WHERE email = ?",
+                        (email,),
+                    ).fetchone()
+                self.assertIsNone(user)
+
+    def test_registration_validates_name_email_and_password(self):
+        valid_response = self.client.post(
+            "/register",
+            data={
+                "full_name": "Élodie O'Connor-Smith",
+                "email": "alex7@example.com",
+                "phone": "",
+                "password": "Abcdef1!",
+                "confirm_password": "Abcdef1!",
+            },
+        )
+        self.assertEqual(valid_response.status_code, 302)
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            created_user = db.execute(
+                "SELECT full_name FROM users WHERE email = ?",
+                ("alex7@example.com",),
+            ).fetchone()
+        self.assertEqual(created_user[0], "Élodie O'Connor-Smith")
+
+        invalid_submissions = (
+            (
+                "Jordan2",
+                "name-with-number@example.com",
+                "StrongPass1!",
+                "letters, spaces, apostrophes, or hyphens",
+            ),
+            (
+                "Valid Name",
+                "not-an-email",
+                "StrongPass1!",
+                "valid email address",
+            ),
+            (
+                "Valid Name",
+                "no-special@example.com",
+                "Password123",
+                "special character",
+            ),
+            (
+                "Valid Name",
+                "short-password@example.com",
+                "Short!",
+                "at least 8 characters",
+            ),
+        )
+        for full_name, email, password, expected_message in invalid_submissions:
+            with self.subTest(email=email):
+                response = self.client.post(
+                    "/register",
+                    data={
+                        "full_name": full_name,
+                        "email": email,
+                        "phone": "",
+                        "password": password,
+                        "confirm_password": password,
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(expected_message.encode(), response.data)
+                with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                    user = db.execute(
+                        "SELECT id FROM users WHERE email = ?",
+                        (email,),
+                    ).fetchone()
+                self.assertIsNone(user)
+
+    def test_create_user_command_rejects_invalid_phone_number(self):
+        result = app.test_cli_runner().invoke(
+            args=["create-user", "--role", "staff"],
+            input=(
+                "Invalid Phone\ninvalid-phone-staff@example.com\n12345\n"
+                "SecurePass123!\nSecurePass123!\n"
+            ),
+        )
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("11-digit UK phone number", result.output)
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            user = db.execute(
+                "SELECT id FROM users WHERE email = ?",
+                ("invalid-phone-staff@example.com",),
+            ).fetchone()
+        self.assertIsNone(user)
+
+    def test_create_user_command_validates_name_email_and_password(self):
+        invalid_accounts = (
+            (
+                "Numeric2 Name",
+                "valid-name@example.com",
+                "SecurePass123!",
+                "letters, spaces, apostrophes, or hyphens",
+            ),
+            (
+                "Valid Name",
+                "not-an-email",
+                "SecurePass123!",
+                "valid email address",
+            ),
+            (
+                "Valid Name",
+                "weak-password@example.com",
+                "Password123",
+                "special character",
+            ),
+        )
+        runner = app.test_cli_runner()
+        for full_name, email, password, expected_message in invalid_accounts:
+            with self.subTest(email=email):
+                result = runner.invoke(
+                    args=["create-user", "--role", "staff"],
+                    input=(
+                        "{}\n{}\n\n{}\n{}\n".format(
+                            full_name, email, password, password
+                        )
+                    ),
+                )
+                self.assertEqual(result.exit_code, 1)
+                self.assertIn(expected_message, result.output)
+                with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                    user = db.execute(
+                        "SELECT id FROM users WHERE email = ?",
+                        (email,),
+                    ).fetchone()
+                self.assertIsNone(user)
+
     def test_login_throttles_repeated_failures(self):
         for _ in range(5):
             response = self.client.post(
@@ -898,6 +1069,26 @@ class TrainBookingTests(unittest.TestCase):
             db.execute("DELETE FROM users WHERE role = 'admin'")
             db.commit()
         runner = app.test_cli_runner()
+        invalid_password = runner.invoke(
+            args=["bootstrap-admin"],
+            input=(
+                "Weak Password Admin\nweak-admin@example.com\n\n"
+                "Password1234\nPassword1234\n"
+            ),
+        )
+        self.assertEqual(invalid_password.exit_code, 1)
+        self.assertIn("special character", invalid_password.output)
+
+        invalid_phone = runner.invoke(
+            args=["bootstrap-admin"],
+            input=(
+                "Invalid Phone Admin\ninvalid-admin@example.com\n12345\n"
+                "SecurePassword123!\nSecurePassword123!\n"
+            ),
+        )
+        self.assertEqual(invalid_phone.exit_code, 1)
+        self.assertIn("11-digit UK phone number", invalid_phone.output)
+
         result = runner.invoke(
             args=["bootstrap-admin"],
             input=(
