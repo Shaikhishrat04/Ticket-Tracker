@@ -44,19 +44,19 @@ train services.
 
 | Feature / Capability | Admin | Standard User |
 |---|---:|---:|
-| Sign in and log out | ✅ | ✅ |
-| Search and view active train services | ✅ | ✅ |
-| Create a booking and choose an available seat | ✅ | ✅ |
-| View bookings | ✅ All bookings | ✅ Own bookings |
-| Edit a booking | ✅ Any booking | ✅ Own bookings |
-| Cancel a booking | ✅ Any booking | ✅ Own bookings |
-| View passenger details for other bookings | ✅ | — |
-| Confirm station-counter payment | ✅ | — |
-| Create and update train services | ✅ | — |
-| Delete a train service without booking history | ✅ | — |
-| Archive a train service with booking history | ✅ | — |
+| Sign in and log out | Yes | Yes |
+| Search and view active train services | Yes | Yes |
+| Create a booking and choose an available seat | Yes | Yes |
+| View bookings |  All bookings |  Own bookings |
+| Edit a booking |  Any booking |  Own bookings |
+| Cancel a booking |  Any booking |  Own bookings |
+| View passenger details for other bookings | Yes | — |
+| Confirm station-counter payment | Yes | — |
+| Create and update train services | Yes | — |
+| Delete a train service without booking history | Yes | — |
+| Archive a train service with booking history | Yes | — |
 | Manage user accounts through a web page | — | — |
-| Access train-administration pages | ✅ | — |
+| Access train-administration pages | Yes | — |
 
 Booking cancellation preserves the booking record; there is no permanent
 booking-delete feature. A train service with booking history is archived
