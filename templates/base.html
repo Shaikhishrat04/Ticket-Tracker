@@ -42,9 +42,10 @@
                     <span class="role-pill">{{ session.get('user_role', 'member') }}</span>
                     <form method="post" action="{{ url_for('logout') }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button class="icon-button" type="submit"
+                        <button class="icon-button logout-button" type="submit"
                                 aria-label="Log out" title="Log out">
                             {{ icon("logout") }}
+                            <span>Log out</span>
                         </button>
                     </form>
                 </div>

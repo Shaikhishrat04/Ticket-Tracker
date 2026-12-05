@@ -73,4 +73,25 @@
             </a>
         {% endif %}
     </section>
+
+    <section class="account-controls" aria-labelledby="account-controls-title">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Account</p>
+                <h2 id="account-controls-title">Account controls</h2>
+            </div>
+        </div>
+        <div class="confirmation-actions">
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="button-link button-secondary" type="submit">
+                    {{ icon("logout") }} Log out
+                </button>
+            </form>
+            {% if role == 'member' %}
+                <a class="button-link button-danger"
+                   href="{{ url_for('delete_account') }}">Delete account</a>
+            {% endif %}
+        </div>
+    </section>
 {% endblock %}

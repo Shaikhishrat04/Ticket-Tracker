@@ -55,14 +55,18 @@ train services.
 | Create and update train services | Yes | — |
 | Delete a train service without booking history | Yes | — |
 | Archive a train service with booking history | Yes | — |
+| Delete own account | — | Yes |
 | Manage user accounts through a web page | — | — |
 | Access train-administration pages | Yes | — |
 
 Booking cancellation preserves the booking record; there is no permanent
 booking-delete feature. A train service with booking history is archived
 instead of permanently deleted. Users can register as standard members.
-There is no web-based user-management page; the first admin and additional
-staff/admin accounts are provisioned through Flask CLI commands.
+Members can delete their own account from the dashboard. Their profile details
+are anonymized and sign-in is disabled, while booking and notification history is
+retained with the account anonymized. Admin and staff accounts cannot self-delete.
+There is no web-based user-management page; privileged accounts are provisioned
+through Flask CLI commands.
 
 ## 3. Repository Structure
 
@@ -94,6 +98,7 @@ Ticket-Tracker/
 │   ├── bookings.html
 │   ├── confirm_booking.html
 │   ├── dashboard.html
+│   ├── delete_account.html
 │   ├── edit_booking.html
 │   ├── edit_train.html
 │   ├── login.html
@@ -115,6 +120,8 @@ Important files and folders:
 - `instance/secret_key` stores a generated Flask secret when `SECRET_KEY` is
   not supplied through the environment.
 - `templates/` contains the Jinja pages and reusable page/seat components.
+- `templates/delete_account.html` provides the confirmation form for member
+  account deletion.
 - `static/` contains the stylesheet, small UI script, and SVG images.
 - `tests/test_app.py` contains the automated test suite.
 - `requirements.txt` lists the Python packages used by the app.
@@ -206,6 +213,10 @@ must be at least 8 characters.
 3. Pay at the station counter. The booking stays pending until staff or an
    admin confirms receipt.
 4. View, edit, or cancel your own bookings and view your notifications.
+5. From the dashboard, choose **Delete account** to remove your profile.
+   Confirm with your current password and the checkbox. Booking and notification
+   history is kept with identifying account details anonymized; deletion is
+   irreversible.
 
 Standard-user passwords must be at least 8 characters and include at least
 one special character. Staff passwords must meet the same minimum; admin
@@ -232,6 +243,7 @@ account. Do not publish credentials from a local database.
 | SQL injection prevention | Keep submitted values separate from SQL commands. | **Implemented** — SQLite queries use bound parameters for values. |
 | Role-based access control | Restrict administrative and staff actions. | **Implemented** — `admin`, `staff`, and `member` roles are checked server-side. |
 | User ownership checks | Stop members from viewing or changing another member's bookings. | **Implemented** — member booking queries are scoped to the signed-in user; staff/admin have broader booking access. |
+| Account deletion | Let members remove personal profile data without breaking booking records. | **Implemented** — member deletion requires the current password and explicit confirmation; profile details are anonymized, login is disabled, login-attempt records are removed, and existing sessions are rejected. Booking and notification history is retained. |
 | Session security | Protect authenticated session data. | **Partially implemented** — a generated or environment-provided secret key is used; cookies are `HttpOnly` and `SameSite=Lax`. `Secure` depends on deployment configuration and can default to false. No explicit idle timeout is configured. |
 | Input validation | Reject malformed or out-of-range data. | **Partially implemented** — server checks names, email syntax, dates, seat numbers, fares, UK phone format, password length, and a password special character. Email validation is not a complete standards parser; phone ownership and account email are not verified. |
 | CSRF protection | Prevent forged form submissions from other sites. | **Implemented** — Flask-WTF CSRF protection is enabled and forms include CSRF tokens. |
@@ -258,7 +270,7 @@ active:
 python -m unittest discover -s tests
 ```
 
-**Latest verified result:** 22 tests passed. The tests use Python `unittest`,
+**Latest verified result:** 25 tests passed. The tests use Python `unittest`,
 Flask's test client, and temporary SQLite databases. Most test cases disable
 CSRF to simplify form submission; a dedicated test enables it and verifies
 that mutation requests without tokens are rejected.

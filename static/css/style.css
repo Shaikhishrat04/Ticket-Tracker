@@ -255,6 +255,23 @@ button:disabled {
     box-shadow: none;
 }
 
+.logout-button {
+    display: flex;
+    width: auto;
+    min-width: 40px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 11px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.logout-button .icon {
+    width: 17px;
+    height: 17px;
+}
+
 .auth-nav {
     gap: 17px;
 }
@@ -1420,6 +1437,52 @@ label.seat-button {
     background: #fbdfe2;
     color: #992b38;
     box-shadow: none;
+}
+
+.account-controls {
+    margin-top: 42px;
+}
+
+.account-controls .section-heading {
+    margin-bottom: 12px;
+}
+
+.account-controls .confirmation-actions form {
+    margin: 0;
+}
+
+.account-delete-page {
+    max-width: 720px;
+    margin: 30px auto;
+}
+
+.account-delete-page h1 {
+    margin: 0 0 12px;
+    color: var(--navy);
+    font-size: clamp(28px, 4vw, 40px);
+}
+
+.account-delete-page .subtitle {
+    margin: 0 0 22px;
+    color: var(--muted);
+    line-height: 1.65;
+}
+
+.account-delete-page form > div:first-of-type {
+    margin-bottom: 18px;
+}
+
+.account-delete-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 18px;
+    color: var(--navy);
+    font-size: 13px;
+}
+
+.account-delete-confirm input {
+    margin-top: 3px;
 }
 
 .status {

@@ -75,10 +75,10 @@ def refresh_authenticated_user_role():
 
     with closing(sqlite3.connect(app.config["DATABASE"])) as db:
         user = db.execute(
-            "SELECT role FROM users WHERE id = ?",
+            "SELECT role, deleted_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
-    if user is None:
+    if user is None or user[1] is not None:
         session.clear()
         return
     session["user_role"] = user[0]
@@ -103,7 +103,8 @@ def init_db():
                 role TEXT NOT NULL DEFAULT 'member'
                     CHECK (role IN ('admin', 'staff', 'member')),
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                deleted_at TEXT
             )
             """
         )
@@ -124,6 +125,8 @@ def init_db():
                     CHECK (role IN ('admin', 'staff', 'member'))
                 """
             )
+        if "deleted_at" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN deleted_at TEXT")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS trains (
@@ -351,7 +354,7 @@ def find_user_by_email(email):
         return db.execute(
             """
             SELECT id, full_name, email, phone, role, password_hash
-            FROM users WHERE email = ?
+            FROM users WHERE email = ? AND deleted_at IS NULL
             """,
             (email,),
         ).fetchone()
@@ -981,6 +984,72 @@ def dashboard():
         can_manage_bookings=session["user_role"] in ("staff", "admin"),
         unread_notifications=unread_notifications,
     )
+
+
+@app.route("/account/delete", methods=["GET", "POST"])
+@role_required("member")
+def delete_account():
+    if request.method == "POST":
+        if request.form.get("confirm_delete") != "yes":
+            flash("Confirm that you want to delete your account.", "error")
+            return render_template("delete_account.html")
+
+        password = request.form.get("password", "")
+        user_id = session["user_id"]
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN IMMEDIATE")
+            user = db.execute(
+                """
+                SELECT email, password_hash, deleted_at
+                FROM users
+                WHERE id = ? AND role = 'member'
+                """,
+                (user_id,),
+            ).fetchone()
+            if user is None or user["deleted_at"] is not None:
+                db.rollback()
+                session.clear()
+                return redirect(url_for("login"))
+            if not check_password_hash(user["password_hash"], password):
+                db.rollback()
+                flash("Your password is incorrect.", "error")
+                return render_template("delete_account.html")
+
+            anonymized_email = "deleted-user-{}-{}@invalid.local".format(
+                user_id, secrets.token_hex(8)
+            )
+            db.execute(
+                """
+                UPDATE users
+                SET full_name = 'Deleted account',
+                    email = ?,
+                    phone = NULL,
+                    password_hash = ?,
+                    deleted_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    anonymized_email,
+                    generate_password_hash(secrets.token_urlsafe(32)),
+                    user_id,
+                ),
+            )
+            db.execute(
+                "DELETE FROM login_attempts WHERE email = ? COLLATE NOCASE",
+                (user["email"],),
+            )
+            db.commit()
+
+        session.clear()
+        flash(
+            "Your account has been deleted. Booking history has been retained "
+            "with your personal details removed.",
+            "success",
+        )
+        return redirect(url_for("login"))
+
+    return render_template("delete_account.html")
 
 
 @app.route("/notifications")

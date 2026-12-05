@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Delete account · Northstar Rail{% endblock %}
+
+{% block content %}
+    <section class="confirmation-page account-delete-page">
+        <div class="form-card">
+            <p class="eyebrow">Account settings</p>
+            <h1>Delete your account?</h1>
+            <p class="subtitle">
+                You will be signed out and will not be able to restore your account.
+                Your name, email address, and phone number will be removed. Booking
+                and notification history will remain with identifying details
+                removed to preserve travel records.
+            </p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <p class="message {{ category }}" role="alert">{{ message }}</p>
+                {% endfor %}
+            {% endwith %}
+
+            <form method="post" action="{{ url_for('delete_account') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div>
+                    <label for="password">Current password</label>
+                    <input id="password" name="password" type="password"
+                           autocomplete="current-password" required>
+                </div>
+                <label class="account-delete-confirm">
+                    <input type="checkbox" name="confirm_delete" value="yes" required>
+                    I understand that account deletion cannot be undone.
+                </label>
+                <div class="confirmation-actions">
+                    <button class="button-link button-danger" type="submit">
+                        Delete my account
+                    </button>
+                    <a class="button-link button-secondary"
+                       href="{{ url_for('dashboard') }}">Keep my account</a>
+                </div>
+            </form>
+        </div>
+    </section>
+{% endblock %}

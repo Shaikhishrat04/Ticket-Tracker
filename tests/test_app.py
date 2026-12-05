@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 from app import add_notification, app, init_db, insert_user
+from werkzeug.security import check_password_hash
 
 
 class TrainBookingTests(unittest.TestCase):
@@ -380,6 +381,7 @@ class TrainBookingTests(unittest.TestCase):
             "/admin/trains",
             "/admin/trains/1/edit",
             "/admin/trains/1/delete",
+            "/account/delete",
         )
         for path in paths:
             with self.subTest(path=path):
@@ -1064,6 +1066,121 @@ class TrainBookingTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertIsNone(read_at)
 
+    def test_dashboard_exposes_logout_and_member_account_deletion(self):
+        dashboard = self.client.get("/dashboard")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b"Log out", dashboard.data)
+        self.assertIn(b"Delete account", dashboard.data)
+
+        delete_page = self.client.get("/account/delete")
+        self.assertEqual(delete_page.status_code, 200)
+        self.assertIn(b"Delete your account?", delete_page.data)
+        self.assertIn(b"travel records.", delete_page.data)
+
+        logout_response = self.client.post("/logout")
+        self.assertEqual(logout_response.status_code, 302)
+        with self.client.session_transaction() as user_session:
+            self.assertNotIn("user_id", user_session)
+
+    def test_member_deletion_anonymizes_profile_and_invalidates_sessions(self):
+        journey_date = (date.today() + timedelta(days=1)).isoformat()
+        add_notification(self.user_id, "A retained booking update")
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute(
+                """
+                INSERT INTO bookings (user_id, train_id, journey_date, seat_number)
+                VALUES (?, ?, ?, ?)
+                """,
+                (self.user_id, self.train_id, journey_date, 29),
+            )
+            db.execute(
+                """
+                INSERT INTO login_attempts (email, ip_address, attempted_at)
+                VALUES (?, ?, ?)
+                """,
+                ("test@example.com", "127.0.0.1", 1),
+            )
+            db.commit()
+
+        other_client = app.test_client()
+        with other_client.session_transaction() as other_session:
+            other_session["user_id"] = self.user_id
+            other_session["user_email"] = "test@example.com"
+            other_session["user_name"] = "Test User"
+            other_session["user_role"] = "member"
+
+        wrong_password = self.client.post(
+            "/account/delete",
+            data={"password": "wrong-password", "confirm_delete": "yes"},
+        )
+        self.assertEqual(wrong_password.status_code, 200)
+        self.assertIn(b"Your password is incorrect", wrong_password.data)
+
+        missing_confirmation = self.client.post(
+            "/account/delete",
+            data={"password": "password123"},
+        )
+        self.assertEqual(missing_confirmation.status_code, 200)
+        self.assertIn(b"Confirm that you want to delete", missing_confirmation.data)
+
+        deletion = self.client.post(
+            "/account/delete",
+            data={"password": "password123", "confirm_delete": "yes"},
+        )
+        self.assertEqual(deletion.status_code, 302)
+        with self.client.session_transaction() as user_session:
+            self.assertNotIn("user_id", user_session)
+
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            deleted_user = db.execute(
+                """
+                SELECT full_name, email, phone, password_hash, deleted_at
+                FROM users WHERE id = ?
+                """,
+                (self.user_id,),
+            ).fetchone()
+            booking_count = db.execute(
+                "SELECT COUNT(*) FROM bookings WHERE user_id = ?",
+                (self.user_id,),
+            ).fetchone()[0]
+            notification_count = db.execute(
+                "SELECT COUNT(*) FROM notifications WHERE user_id = ?",
+                (self.user_id,),
+            ).fetchone()[0]
+            login_attempt_count = db.execute(
+                "SELECT COUNT(*) FROM login_attempts WHERE email = ?",
+                ("test@example.com",),
+            ).fetchone()[0]
+        self.assertEqual(deleted_user[0], "Deleted account")
+        self.assertTrue(deleted_user[1].startswith("deleted-user-"))
+        self.assertTrue(deleted_user[1].endswith("@invalid.local"))
+        self.assertIsNone(deleted_user[2])
+        self.assertIsNotNone(deleted_user[4])
+        self.assertFalse(check_password_hash(deleted_user[3], "password123"))
+        self.assertEqual(booking_count, 1)
+        self.assertEqual(notification_count, 1)
+        self.assertEqual(login_attempt_count, 0)
+
+        revoked_session_response = other_client.get("/dashboard")
+        self.assertEqual(revoked_session_response.status_code, 302)
+        with other_client.session_transaction() as other_session:
+            self.assertNotIn("user_id", other_session)
+        old_email_login = other_client.post(
+            "/",
+            data={"email": "test@example.com", "password": "password123"},
+        )
+        self.assertIn(b"Email or password is incorrect", old_email_login.data)
+
+    def test_only_members_can_open_account_deletion(self):
+        with self.client.session_transaction() as user_session:
+            user_session["user_id"] = self.staff_user_id
+            user_session["user_email"] = "staff@example.com"
+            user_session["user_name"] = "Support Staff"
+            user_session["user_role"] = "staff"
+
+        response = self.client.get("/account/delete")
+        self.assertEqual(response.status_code, 403)
+
     def test_bootstrap_admin_creates_only_the_first_privileged_account(self):
         with closing(sqlite3.connect(app.config["DATABASE"])) as db:
             db.execute("DELETE FROM users WHERE role = 'admin'")
@@ -1164,6 +1281,9 @@ class TrainBookingTests(unittest.TestCase):
                 columns = {
                     row[1] for row in db.execute("PRAGMA table_info(bookings)")
                 }
+                user_columns = {
+                    row[1] for row in db.execute("PRAGMA table_info(users)")
+                }
                 notifications_table = db.execute(
                     """
                     SELECT 1 FROM sqlite_master
@@ -1174,6 +1294,7 @@ class TrainBookingTests(unittest.TestCase):
             self.assertIn("paypal_order_id", columns)
             self.assertIn("payment_method", columns)
             self.assertIn("paypal_capture_id", columns)
+            self.assertIn("deleted_at", user_columns)
             self.assertIsNotNone(notifications_table)
         finally:
             app.config["DATABASE"] = os.path.join(
